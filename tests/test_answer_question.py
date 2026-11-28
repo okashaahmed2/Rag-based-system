@@ -431,3 +431,32 @@ def test_empty_question_with_chunks_raises_value_error() -> None:
         answer_question("  ", CONTEXT, make_settings(), retrieve_fn=FakeRetrieve(), chat_fn=chat_fn)
 
     assert chat_fn.calls == []
+
+
+# --------------------------------------------------------------------------- source_texts
+
+
+def test_source_texts_are_aligned_with_sources() -> None:
+    result = run(chat_fn=FakeChat(make_response("Trees [S2].")))
+
+    assert result.source_texts == tuple(c.text for c in CHUNKS)
+    assert len(result.source_texts) == len(result.sources)
+    assert result.source_texts[result.citations[0].source_number - 1] == CHUNKS[1].text
+
+
+@pytest.mark.parametrize("reply", ["NOT_FOUND", "no citation here", "Bad [S9]."])
+def test_source_texts_kept_for_every_llm_status(reply: str) -> None:
+    result = run(chat_fn=FakeChat(make_response(reply)))
+
+    assert result.source_texts == tuple(c.text for c in CHUNKS)
+
+
+def test_source_texts_empty_without_chunks() -> None:
+    assert run(FakeRetrieve(chunks=[])).source_texts == ()
+
+
+def test_source_texts_are_not_in_repr() -> None:
+    result = run()
+
+    assert "CHUNK-SECRET" not in repr(result)
+    assert "source_texts" not in repr(result)

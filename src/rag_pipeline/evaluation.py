@@ -7,7 +7,14 @@ Golden set format: JSON Lines (UTF-8), one question per line::
      "tags": ["definition"], "notes": "optional"}
 
 ``expected == []`` marks a negative (unanswerable) question. Blank lines are
-allowed; ``tags`` and ``notes`` are optional; any other key is rejected.
+allowed; ``tags``, ``notes`` and ``expected_facts`` are optional; any other
+key is rejected.
+
+``expected_facts`` (answerable questions only) lists the key items a correct
+answer must contain: a list of 1..5 groups, each a list of 1..5 alternative
+strings, e.g. ``[["0.246"], ["outlook", "Outlook attribute"]]``. A group is
+satisfied when ANY of its alternatives occurs (:func:`fact_matches`); the
+answer needs EVERY group. A missing key means "no facts".
 
 Relevance is labelled per ``(doc_id, page_number)``, not per chunk id: chunk
 ids point to different text when the chunk settings change, pages do not.
@@ -28,6 +35,7 @@ from __future__ import annotations
 import json
 import re
 import statistics
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,8 +45,17 @@ from typing import Any
 DOC_ID_PATTERN = re.compile(r"[0-9a-f]{64}")
 
 _QUESTION_REQUIRED = frozenset({"id", "question", "expected"})
-_QUESTION_ALLOWED = _QUESTION_REQUIRED | {"tags", "notes"}
+_QUESTION_ALLOWED = _QUESTION_REQUIRED | {"tags", "notes", "expected_facts"}
 _EXPECTED_KEYS = frozenset({"doc_id", "filename", "pages"})
+
+#: Limits of ``expected_facts``: groups per question, alternatives per group,
+#: characters per alternative (after stripping).
+MAX_FACT_GROUPS = 5
+MAX_FACT_ALTERNATIVES = 5
+MAX_FACT_CHARS = 80
+
+#: Fact groups of one question: each group holds alternative strings.
+FactGroups = tuple[tuple[str, ...], ...]
 
 
 class GoldenSetError(ValueError):
@@ -79,6 +96,9 @@ class GoldenQuestion:
         tags: Free labels (e.g. ``definition``).
         notes: Optional free text.
         line_number: Line of the entry in the file.
+        expected_facts: Key items a correct answer must contain (groups of
+            alternatives, stripped); empty when none are labelled and always
+            empty for a negative question.
     """
 
     id: str
@@ -87,6 +107,7 @@ class GoldenQuestion:
     tags: tuple[str, ...]
     notes: str | None
     line_number: int
+    expected_facts: FactGroups = ()
 
     @property
     def is_answerable(self) -> bool:
@@ -126,6 +147,47 @@ def _parse_expected(raw: Any, line: int) -> tuple[ExpectedSource, ...]:
     return tuple(sources)
 
 
+def _parse_fact_group(raw: Any, where: str, line: int) -> tuple[str, ...]:
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_FACT_ALTERNATIVES:
+        raise GoldenSetError(
+            f"{where} must be a list of 1..{MAX_FACT_ALTERNATIVES} strings", line
+        )
+    alternatives: list[str] = []
+    seen: set[str] = set()
+    for position, item in enumerate(raw, start=1):
+        if not isinstance(item, str) or not item.strip():
+            raise GoldenSetError(f"{where}[{position}] must be a non-empty string", line)
+        value = item.strip()
+        if len(value) > MAX_FACT_CHARS:
+            raise GoldenSetError(
+                f"{where}[{position}] is longer than {MAX_FACT_CHARS} characters", line
+            )
+        key = normalize_match_text(value)
+        if key in seen:
+            raise GoldenSetError(f"{where}[{position}] repeats an alternative", line)
+        seen.add(key)
+        alternatives.append(value)
+    return tuple(alternatives)
+
+
+def _parse_expected_facts(raw: Any, answerable: bool, line: int) -> FactGroups:
+    """Validate ``expected_facts``; ``None`` (key missing) means no facts."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise GoldenSetError("'expected_facts' must be a list of groups", line)
+    if not answerable:
+        if raw:
+            raise GoldenSetError("'expected_facts' is not allowed on a negative question", line)
+        return ()
+    if not 1 <= len(raw) <= MAX_FACT_GROUPS:
+        raise GoldenSetError(f"'expected_facts' must hold 1..{MAX_FACT_GROUPS} groups", line)
+    return tuple(
+        _parse_fact_group(group, f"expected_facts[{position}]", line)
+        for position, group in enumerate(raw, start=1)
+    )
+
+
 def _parse_question(raw: Any, line: int) -> GoldenQuestion:
     if not isinstance(raw, dict):
         raise GoldenSetError("each line must be a JSON object", line)
@@ -146,13 +208,15 @@ def _parse_question(raw: Any, line: int) -> GoldenQuestion:
     notes = raw.get("notes")
     if notes is not None and not isinstance(notes, str):
         raise GoldenSetError("'notes' must be a string", line)
+    expected = _parse_expected(raw["expected"], line)
     return GoldenQuestion(
         id=qid,
         question=question,
-        expected=_parse_expected(raw["expected"], line),
+        expected=expected,
         tags=tuple(tags),
         notes=notes,
         line_number=line,
+        expected_facts=_parse_expected_facts(raw.get("expected_facts"), bool(expected), line),
     )
 
 
@@ -193,6 +257,59 @@ def load_golden_set(path: Path) -> list[GoldenQuestion]:
     if not questions:
         raise GoldenSetError(f"golden set {path} holds no question")
     return questions
+
+
+# --- fact matching (pure) ----------------------------------------------------------
+
+_WHITESPACE_RUN = re.compile(r"\s+")
+
+
+def normalize_match_text(text: str) -> str:
+    """Text as compared by :func:`fact_matches`: NFC, casefolded, every
+    whitespace run collapsed to one space, stripped."""
+    folded = unicodedata.normalize("NFC", text).casefold()
+    return _WHITESPACE_RUN.sub(" ", folded).strip()
+
+
+def fact_matches(alternative: str, text: str) -> bool:
+    """Whether ``alternative`` occurs in ``text`` as a whole item.
+
+    Both are normalised (:func:`normalize_match_text`); the alternative must
+    not touch a word character on either side (``(?<!\\w)ALT(?!\\w)``), so
+    ``"0.24"`` does not match ``"0.246"`` and ``"tree"`` does not match
+    ``"trees"``, while ``"0.246."`` and ``"(0.246)"`` do match ``"0.246"``.
+    An alternative that is empty after normalisation never matches.
+    """
+    needle = normalize_match_text(alternative)
+    if not needle:
+        return False
+    pattern = r"(?<!\w)" + re.escape(needle) + r"(?!\w)"
+    return re.search(pattern, normalize_match_text(text)) is not None
+
+
+@dataclass(frozen=True)
+class FactGroupMatch:
+    """Result of one fact group against a text.
+
+    Attributes:
+        matched: Some alternative of the group occurs in the text.
+        alternative: The first matching alternative (group order), else ``None``.
+    """
+
+    matched: bool
+    alternative: str | None
+
+
+def match_fact_groups(groups: FactGroups, text: str) -> tuple[FactGroupMatch, ...]:
+    """One :class:`FactGroupMatch` per group, in group order."""
+    results: list[FactGroupMatch] = []
+    for group in groups:
+        found = next((alt for alt in group if fact_matches(alt, text)), None)
+        results.append(FactGroupMatch(matched=found is not None, alternative=found))
+    return tuple(results)
+
+
+# --- retrieval metrics -------------------------------------------------------------
 
 
 def first_relevant_rank(

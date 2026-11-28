@@ -42,7 +42,7 @@ import enum
 import logging
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from rag_pipeline.config import Settings
 from rag_pipeline.llm import LLMResponse, chat
@@ -259,6 +259,11 @@ class RagAnswer:
         truncated: The LLM stopped at its length limit.
         thinking_leaked: The LLM wrote reasoning into its answer; it was
             removed before checking (see ``llm.strip_leaked_thinking``).
+        source_texts: Chunk text of each source, aligned with ``sources``
+            (``source_texts[n - 1]`` belongs to ``S<n>``); empty when nothing
+            was retrieved. For evaluators only: the API response does not
+            include it, and it is left out of ``repr`` so the text cannot
+            reach a log through the object.
     """
 
     status: AnswerStatus
@@ -276,6 +281,7 @@ class RagAnswer:
     total_seconds: float
     truncated: bool
     thinking_leaked: bool
+    source_texts: tuple[str, ...] = field(default=(), repr=False)
 
 
 def sources_from_chunks(chunks: Sequence[RetrievedChunk]) -> tuple[Citation, ...]:
@@ -379,6 +385,7 @@ def answer_question(
         total_seconds=response.total_seconds,
         truncated=response.truncated,
         thinking_leaked=response.thinking_leaked,
+        source_texts=tuple(chunk.text for chunk in chunks),
     )
     logger.info(
         "RAG answer: status=%s, %d sources, cited=%s, invalid=%s, top_k=%d, "

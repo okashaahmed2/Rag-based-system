@@ -216,6 +216,40 @@ def test_not_found_returns_the_fixed_message(tmp_path: Path) -> None:
     assert len(body["sources"]) >= 1
 
 
+#: The exact /query response shape (Phase 11 added RagAnswer.source_texts; it must not leak).
+RESPONSE_KEYS = {
+    "status", "answer", "citations", "sources", "llm_called", "top_k", "truncated",
+    "thinking_leaked", "timings",
+}
+SOURCE_KEYS = {"source_number", "doc_id", "filename", "page_number", "similarity"}
+CITATION_KEYS = {"source_number", "doc_id", "filename", "page_number"}
+TIMING_KEYS = {"total_seconds", "load_seconds", "prompt_eval_seconds", "eval_seconds"}
+
+
+@pytest.mark.parametrize(
+    ("reply", "status"),
+    [("Repairs are covered for two years [S1].", "answered"), ("NOT_FOUND", "not_found")],
+)
+def test_response_shape_is_unchanged_and_has_no_chunk_text(
+    tmp_path: Path, reply: str, status: str
+) -> None:
+    app, settings, _ = make_app(tmp_path, replying(reply))
+
+    with TestClient(app) as client:
+        ingest(client, settings)
+        response = ask(client)
+
+    body = response.json()
+    assert body["status"] == status
+    assert set(body) == RESPONSE_KEYS
+    assert set(body["timings"]) == TIMING_KEYS
+    assert body["sources"] and all(set(s) == SOURCE_KEYS for s in body["sources"])
+    assert all(set(c) == CITATION_KEYS for c in body["citations"])
+    assert len(body["citations"]) == (1 if status == "answered" else 0)
+    assert "source_texts" not in response.text
+    assert "Warranty clause" not in response.text and "Shipping rule" not in response.text
+
+
 def test_no_done_documents_skips_the_llm(tmp_path: Path) -> None:
     ollama = replying("must not be called [S1]")
     app, _, _ = make_app(tmp_path, ollama)
