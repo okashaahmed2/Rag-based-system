@@ -941,6 +941,19 @@
   limit, real PDF check, safe file name) -> file saved to data/inbox -> existing
   single-file ingest job -> UI polls /status. n8n keeps scanning data/inbox on
   its schedule.
+- PRE-REGISTERED RULE, Phase 11 Step 2 answer evaluation (recorded before any real
+  answer-eval run): scripts/run_answer_eval.py on a copy of eval store
+  all-minilm-l6-v2_600_120, llama3.2:3b, GPU, temperature 0, top_k 5, golden set
+  with expected_facts (15 questions). Hand labels by user + mentor BLIND (auto
+  outcomes hidden until labels are given): correct = states the expected facts
+  with the right direction/negation, adds no false claim, cites an expected page;
+  abstained = NOT_FOUND; wrong = any other answered reply; negatives:
+  correct_refusal / false_answer. The automatic evaluator is accepted as the
+  regression check only if ALL hold: (1) error, invalid and truncated are 0/15;
+  (2) auto outcome == hand label on >= 12/13 answerable and 2/2 negatives;
+  (3) 0 false-correct (no hand-wrong answer is auto-correct). Reported, not
+  conditions: correct/abstained/wrong counts, lexical check counts, latency.
+  FAIL -> auto outcome is not used as a gate; hand labels stand; diagnose first.
 
 ## Open questions
 - Questions will be asked in English; document types are lecture slides and
