@@ -1,0 +1,14 @@
+{
+  "run": "20261129-040010",
+  "labelled_by": "user + mentor (blind)",
+  "labels": {
+    "q01": "abstained", "q02": "correct", "q03": "abstained", "q04": "correct",
+    "q05": "correct", "q06": "correct", "q07": "correct", "q08": "correct",
+    "q09": "correct", "q10": "correct", "q11": "correct", "q12": "wrong",
+    "q13": "correct", "q14": "correct_refusal", "q15": "correct_refusal"
+  },
+  "notes": {
+    "q12": "facts right, but cites only p.20 (WCSS); K-Means++ is on pp.21-22",
+    "q04": "awkward wording, claims match p.3 Figure 2"
+  }
+}
