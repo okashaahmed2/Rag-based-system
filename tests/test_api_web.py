@@ -7,6 +7,7 @@ files are the real ``web/`` folder of the project.
 from __future__ import annotations
 
 import asyncio
+import mimetypes
 import re
 from collections.abc import Iterator
 from html.parser import HTMLParser
@@ -24,7 +25,6 @@ from rag_pipeline.config import PROJECT_ROOT, Settings
 from tests.test_api_app import ClientFactory, SpyLoader, ollama_ok, settings_for
 
 WEB_DIR = PROJECT_ROOT / "web"
-JS_TYPES = ("text/javascript", "application/javascript")
 #: A line of pyproject.toml that must never come back from /ui.
 PYPROJECT_MARKER = b"[project]"
 
@@ -100,19 +100,46 @@ def test_ui_index_is_html(client: TestClient) -> None:
     assert "<title>Document Q&amp;A</title>" in response.text
 
 
-@pytest.mark.parametrize("path", ["/ui/app.js", "/ui/js/api.js", "/ui/config.js"])
-def test_scripts_have_a_javascript_content_type(client: TestClient, path: str) -> None:
+@pytest.mark.parametrize(
+    "path", ["/ui/app.js", "/ui/js/api.js", "/ui/config.js", "/ui/tests/api.test.mjs"]
+)
+def test_scripts_are_text_javascript(client: TestClient, path: str) -> None:
     response = client.get(path)
 
     assert response.status_code == 200
-    assert response.headers["content-type"].split(";")[0].strip() in JS_TYPES
+    assert response.headers["content-type"].split(";")[0].strip() == "text/javascript"
 
 
 def test_stylesheet_is_css(client: TestClient) -> None:
     response = client.get("/ui/styles.css")
 
     assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/css")
+    assert response.headers["content-type"].split(";")[0].strip() == "text/css"
+
+
+@pytest.fixture()
+def broken_registry() -> Iterator[None]:
+    """Simulate a Windows registry that maps .js / .css to text/plain."""
+    mimetypes.add_type("text/plain", ".js")
+    mimetypes.add_type("text/plain", ".mjs")
+    mimetypes.add_type("text/plain", ".css")
+    yield
+    mimetypes.add_type("text/javascript", ".js")
+    mimetypes.add_type("text/javascript", ".mjs")
+    mimetypes.add_type("text/css", ".css")
+
+
+def test_content_types_do_not_depend_on_the_registry(
+    tmp_path: Path, broken_registry: None
+) -> None:
+    assert mimetypes.guess_type("x.js")[0] == "text/plain"  # the broken state is real
+
+    with TestClient(make_app(tmp_path)) as test_client:
+        js = test_client.get("/ui/app.js").headers["content-type"]
+        css = test_client.get("/ui/styles.css").headers["content-type"]
+
+    assert js.split(";")[0] == "text/javascript"
+    assert css.split(";")[0] == "text/css"
 
 
 def test_root_redirects_to_ui(client: TestClient) -> None:
@@ -300,6 +327,10 @@ FORBIDDEN = {
     "eval": re.compile(r"\beval\b"),
     "new Function": re.compile(r"new\s+Function\b"),
     "setTimeout with a string": re.compile(r"setTimeout\s*\(\s*['\"`]"),
+    # Nothing is stored in the browser (the admin password will live in memory only).
+    "localStorage": re.compile(r"localStorage"),
+    "sessionStorage": re.compile(r"sessionStorage"),
+    "document.cookie": re.compile(r"document\s*\.\s*cookie"),
 }
 
 
@@ -329,6 +360,9 @@ def test_the_scan_catches_every_forbidden_api(tmp_path: Path) -> None:
         "eval": "eval(data);",
         "new Function": "const f = new Function(data);",
         "setTimeout with a string": "setTimeout('run()', 5);",
+        "localStorage": "localStorage.setItem('k', v);",
+        "sessionStorage": "window.sessionStorage.getItem('k');",
+        "document.cookie": "document.cookie = 'a=b';",
     }
     for index, (name, line) in enumerate(samples.items()):
         (tmp_path / f"f{index}.js").write_text(line, encoding="utf-8")
@@ -390,6 +424,87 @@ def test_web_files_load_nothing_external() -> None:
 
         assert urls == [], (path.name, urls)
         assert "@import" not in text, path.name
+
+
+#: Phase 13 Step B1 monochrome palette (the only colours allowed in styles.css).
+PALETTE = {
+    "ink": "#111111",
+    "charcoal": "#2b2b2b",
+    "graphite": "#4a4a48",
+    "stone": "#8a8a86",
+    "mist": "#d9d9d6",
+    "paper": "#f4f3f0",
+    "white": "#ffffff",
+}
+CSS = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
+
+
+def test_css_uses_only_the_palette() -> None:
+    hexes = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{3,8}\b", CSS)}
+
+    assert hexes == set(PALETTE.values())
+    for token in ("rgb(", "rgba(", "hsl(", "hsla(", "hwb(", "lab(", "lch(", "oklch(", "color-mix("):
+        assert token not in CSS.lower(), token
+    named = re.findall(
+        r"(?<![\w-])(red|green|blue|orange|yellow|purple|pink|brown|beige|gold|navy|teal|"
+        r"gray|grey|black|white|tomato|crimson|salmon)(?![\w-])",
+        re.sub(r"/\*.*?\*/|--[\w-]+|var\(--[\w-]+\)", "", CSS, flags=re.DOTALL),
+    )
+    assert named == []
+
+
+def test_palette_variables_are_defined_once_in_root() -> None:
+    root = re.search(r":root\s*\{([^}]*)\}", CSS)
+    assert root is not None
+    for name, value in PALETTE.items():
+        assert re.search(rf"--{name}:\s*{value}\s*;", root.group(1)), name
+    outside = CSS.replace(root.group(0), "")
+    assert re.findall(r"#[0-9a-fA-F]{3,8}\b", outside) == []
+
+
+def _luminance(hex_value: str) -> float:
+    def channel(c: int) -> float:
+        s = c / 255
+        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (int(hex_value[i : i + 2], 16) for i in (1, 3, 5))
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def contrast(a: str, b: str) -> float:
+    la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+@pytest.mark.parametrize(
+    ("text", "background"),
+    [
+        ("ink", "paper"), ("ink", "white"), ("charcoal", "paper"), ("charcoal", "white"),
+        ("graphite", "paper"), ("graphite", "white"), ("white", "ink"), ("white", "charcoal"),
+    ],
+)
+def test_text_pairs_meet_wcag_aa(text: str, background: str) -> None:
+    assert contrast(PALETTE[text], PALETTE[background]) >= 4.5
+
+
+def test_stone_is_never_used_as_a_text_colour_on_light_backgrounds() -> None:
+    """Stone is under 4.5:1 on paper and white, so it may only colour non-text details."""
+    assert contrast(PALETTE["stone"], PALETTE["paper"]) < 4.5  # why the rule exists
+    assert re.findall(r"(?<![\w-])color:\s*var\(--stone\)", CSS) == []
+
+
+def test_reduced_motion_is_respected() -> None:
+    assert "@media (prefers-reduced-motion: reduce)" in CSS
+
+
+def test_index_has_the_b1_controls() -> None:
+    text = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+
+    assert "Enter to send &middot; Shift+Enter for a new line" in text
+    assert re.search(r'id="result-region"\s+aria-live="polite"', text)
+    assert re.search(r'<button id="mic-button"[^>]*\shidden', text)  # shown only by JS
+    assert re.search(r'<p id="voice-note"[^>]*\shidden', text)
+    assert "Voice uses your browser's speech service." in text
 
 
 def test_js_imports_are_relative() -> None:

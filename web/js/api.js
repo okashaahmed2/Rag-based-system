@@ -176,9 +176,20 @@ export function checkQuestion(raw) {
  *
  * @param {unknown} body parsed JSON
  * @returns {{kind: "answered"|"not_found"|"neutral"|"invalid", text: string,
- *   citations: {filename: string, page_number: number}[], seconds: number|null}}
+ *   citations: {filename: string, page_number: number}[], seconds: number|null,
+ *   segments: ({type: "text", text: string}|{type: "marker", n: number})[]}}
+ *   segments: the answer split by splitAnswerWithMarkers (answered only;
+ *   otherwise one text segment holding text)
  */
 export function viewForAnswer(body) {
+  const view = baseViewForAnswer(body);
+  const segments = view.kind === "answered"
+    ? splitAnswerWithMarkers(body.answer, body.citations)
+    : [{ type: "text", text: view.text }];
+  return { ...view, segments };
+}
+
+function baseViewForAnswer(body) {
   if (body === null || typeof body !== "object" || typeof body.status !== "string") {
     return { kind: "invalid", text: UNEXPECTED_RESPONSE_MESSAGE, citations: [], seconds: null };
   }
@@ -201,6 +212,181 @@ export function viewForAnswer(body) {
     return { kind: "neutral", text: NEUTRAL_MESSAGE, citations: [], seconds };
   }
   return { kind: "invalid", text: UNEXPECTED_RESPONSE_MESSAGE, citations: [], seconds: null };
+}
+
+// --- keyboard --------------------------------------------------------------------
+
+/**
+ * What a key press in the question box does.
+ *
+ * Enter sends, Shift+Enter inserts a new line. Enter is ignored while an IME
+ * composition is active (Enter confirms the composition) and while a request
+ * is running. Any other key: "ignore" (the browser's default applies).
+ *
+ * @param {{key: string, shiftKey?: boolean, isComposing?: boolean, busy?: boolean}} event
+ * @returns {"submit"|"newline"|"ignore"}
+ */
+export function keyAction({ key, shiftKey = false, isComposing = false, busy = false }) {
+  if (key !== "Enter" || isComposing) {
+    return "ignore";
+  }
+  if (shiftKey) {
+    return "newline";
+  }
+  return busy ? "ignore" : "submit";
+}
+
+// --- voice input -----------------------------------------------------------------
+
+const SPEECH_ERRORS = new Map([
+  ["not-allowed", "Microphone permission was denied. Allow it in the browser to use voice input."],
+  ["service-not-allowed", "Microphone permission was denied. Allow it in the browser to use voice input."],
+  ["no-speech", "No speech was heard. Please try again."],
+  ["audio-capture", "No microphone was found."],
+  ["network", "The voice service is not available right now."],
+  ["aborted", null],
+]);
+
+/**
+ * A fixed message for a SpeechRecognition error code; null = stay silent.
+ * @param {unknown} code SpeechRecognitionErrorEvent.error
+ * @returns {string|null}
+ */
+export function speechErrorMessage(code) {
+  if (SPEECH_ERRORS.has(code)) {
+    return SPEECH_ERRORS.get(code);
+  }
+  return "Voice input stopped because of an error.";
+}
+
+/**
+ * The SpeechRecognition constructor of a window-like object, or null.
+ * @param {object|null|undefined} scope e.g. window
+ * @returns {Function|null}
+ */
+export function getSpeechRecognition(scope) {
+  if (scope === null || typeof scope !== "object") {
+    return null;
+  }
+  const candidate = scope.SpeechRecognition ?? scope.webkitSpeechRecognition;
+  return typeof candidate === "function" ? candidate : null;
+}
+
+/**
+ * Text after voice input: the transcript appended with one space, never replacing.
+ * @param {string} existing text in the box when listening started
+ * @param {string} transcript recognized text so far
+ * @returns {string}
+ */
+export function appendTranscript(existing, transcript) {
+  const before = typeof existing === "string" ? existing : "";
+  const spoken = typeof transcript === "string" ? transcript.trim() : "";
+  if (spoken === "") {
+    return before;
+  }
+  if (before.trim() === "") {
+    return spoken;
+  }
+  return `${before.replace(/\s+$/, "")} ${spoken}`;
+}
+
+// --- citation markers ------------------------------------------------------------
+
+/** A citation group as the server accepts it: [S1], [s1], [ S1 ], [S1, S3]. */
+const CITATION_GROUP = /\[\s*S\d+(?:\s*,\s*S\d+)*\s*\]/gi;
+const CITATION_NUMBER = /S(\d+)/gi;
+
+function citationKey(filename, page) {
+  return JSON.stringify([filename, page]);
+}
+
+/**
+ * Split an answer into text and source markers.
+ *
+ * Each [S<n>] becomes {type: "marker", n} where n is the 1-based position of
+ * that source's file + page in dedupeCitations(citations) (the numbered
+ * Sources list). S numbers not among the citations are dropped. Repeated
+ * markers with nothing between them collapse into one; spaces directly
+ * before a marker are removed.
+ *
+ * @param {unknown} answer the answer text
+ * @param {unknown} citations the "citations" array of a /query response
+ * @returns {({type: "text", text: string}|{type: "marker", n: number})[]}
+ */
+export function splitAnswerWithMarkers(answer, citations) {
+  if (typeof answer !== "string" || answer === "") {
+    return [];
+  }
+  const numbered = dedupeCitations(citations);
+  const positionByKey = new Map(
+    numbered.map((c, index) => [citationKey(c.filename, c.page_number), index + 1]),
+  );
+  const positionBySource = new Map();
+  for (const item of Array.isArray(citations) ? citations : []) {
+    if (item === null || typeof item !== "object" || !Number.isInteger(item.source_number)) {
+      continue;
+    }
+    const position = positionByKey.get(citationKey(item.filename, item.page_number));
+    if (position !== undefined && !positionBySource.has(item.source_number)) {
+      positionBySource.set(item.source_number, position);
+    }
+  }
+
+  const segments = [];
+  // True right after a citation group that produced no marker (all unknown).
+  let afterDroppedGroup = false;
+  const pushText = (text) => {
+    if (text === "") {
+      return;
+    }
+    const last = segments[segments.length - 1];
+    if (last && last.type === "text") {
+      if (afterDroppedGroup && !/^\s/.test(text)) {
+        last.text = last.text.replace(/\s+$/, ""); // "Only [S7]." -> "Only."
+      }
+      const joined = /\s$/.test(last.text) ? text.replace(/^\s+/, "") : text;
+      last.text += joined;
+    } else {
+      segments.push({ type: "text", text });
+    }
+  };
+  const pushMarker = (n) => {
+    const last = segments[segments.length - 1];
+    if (last && last.type === "text") {
+      last.text = last.text.replace(/\s+$/, "");
+      if (last.text === "") {
+        segments.pop();
+      }
+    }
+    const previous = segments[segments.length - 1];
+    if (previous && previous.type === "marker" && previous.n === n) {
+      return;
+    }
+    segments.push({ type: "marker", n });
+  };
+
+  let cursor = 0;
+  for (const match of answer.matchAll(CITATION_GROUP)) {
+    pushText(answer.slice(cursor, match.index));
+    afterDroppedGroup = true;
+    for (const number of match[0].matchAll(CITATION_NUMBER)) {
+      const position = positionBySource.get(Number(number[1]));
+      if (position !== undefined) {
+        pushMarker(position);
+        afterDroppedGroup = false;
+      }
+    }
+    cursor = match.index + match[0].length;
+  }
+  pushText(answer.slice(cursor));
+  const last = segments[segments.length - 1];
+  if (last && last.type === "text") {
+    last.text = last.text.replace(/\s+$/, "");
+    if (last.text === "") {
+      segments.pop();
+    }
+  }
+  return segments;
 }
 
 /** "Answered in 1.23 s" (null seconds -> ""). */

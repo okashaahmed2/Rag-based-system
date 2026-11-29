@@ -99,6 +99,9 @@
   only): COMPLETE (2026-11-29), browser check by the user pending
 - Phase 13 answer language rule (one pre-registered attempt, d6dc310): FAIL
   on condition 4 (2026-11-29); SYSTEM_PROMPT unchanged
+- Phase 13 Step B1 (monochrome editorial redesign, Enter to send, voice
+  input, citation markers, MIME fix): COMPLETE (2026-11-29), browser check by
+  the user pending. Step B split: B1 (this), B2 admin panel (planned)
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -661,6 +664,28 @@
   word characters), tests/test_roman_urdu_flag.py
 - 1896 pytest tests passing (after the FAIL restore of answering.py and
   tests/test_answering.py; 1899 with the rule-6 tests during the attempt)
+- Phase 13 Step B1 (pytest + node, no browser): /ui/*.js and .mjs served as
+  text/javascript and styles.css as text/css, also when the registry mapping
+  is broken on purpose (mimetypes .js/.css -> text/plain before create_app);
+  styles.css holds exactly the 7 palette hex values, only inside :root, no
+  rgb/hsl/named colours; WCAG contrast >= 4.5 for ink, charcoal, graphite on
+  paper and white and for white on ink and charcoal; stone (3.2:1 on paper)
+  never used as a text colour; prefers-reduced-motion rule present; the mic
+  button and voice note are hidden in the HTML (shown only by JS);
+  localStorage / sessionStorage / document.cookie banned in web/ (scan
+  proven on samples). node --test: 47 tests (keyAction every branch,
+  speechErrorMessage every code + unknown, getSpeechRecognition,
+  appendTranscript, splitAnswerWithMarkers incl. repeated source, two S
+  numbers on one file + page, unknown S#, no markers, adjacent markers,
+  start/end, comma groups)
+- Phase 13 Step B1 check: live API was running on :8000 (not stopped, no
+  staging): curl showed it already serves the new index.html, styles.css,
+  app.js (byte-identical to the repo) and js/api.js; .js still
+  application/javascript there (needs a restart for the MIME fix); per-file
+  live fingerprint identical before/after (23 entries)
+- Coverage (Phase 13 Step B1, Phase 11 command): lines 98.29% (3336/3394),
+  branches 96.09% (738/768); api/app.py 100%
+- 1911 pytest tests passing; 47 node tests passing
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -727,9 +752,13 @@
   the pure helpers in js/api.js only)
 - The 130 s client timeout and the network-failure message in a browser
   (logic unit-tested only)
-- JavaScript content type on other machines: Python mimetypes reads the
-  Windows registry (application/javascript here); a registry mapping .js to
-  text/plain would make browsers refuse the ES modules
+- Phase 13 Step B1 in real browsers (pending the user's check): the
+  monochrome layout, Enter / Shift+Enter / IME behaviour, superscript
+  markers, voice input in Chrome / Edge (permission prompt, interim text,
+  stop button, each error message), the mic hidden in Firefox (no Web Speech
+  API), mobile browsers, prefers-reduced-motion; the live API still served
+  .js as application/javascript until it is restarted (MIME fix is applied
+  in create_app)
 - CSP meta tag in index.html (connect-src 'self' https://*.trycloudflare.com)
   not checked in a browser
 - Clean shutdown of the Step A staging run (stopped by killing the task)
@@ -899,12 +928,14 @@
   resolved under project root)
 - src/rag_pipeline/api/app.py also holds UI_PATH ("/ui"), WebUiDirError,
   root_redirect (GET / -> 307 /ui/) and the StaticFiles mount
-- web/: index.html (layout, CSP meta), styles.css (beige + white, system
-  fonts), app.js (ES module, query panel DOM), js/api.js (pure helpers:
-  resolveApiBase, isTunnelOrigin, dedupeCitations, citationLabel,
+- web/: index.html (layout, CSP meta, inline mic SVG), styles.css
+  (monochrome palette, system serif + sans), app.js (ES module, query panel
+  DOM, Enter handling, voice input, marker rendering), js/api.js (pure
+  helpers: resolveApiBase, isTunnelOrigin, dedupeCitations, citationLabel,
   messageForStatus, parseErrorBody, checkQuestion, viewForAnswer,
-  formatSeconds), config.js (DEFAULT_API_BASE = null only),
-  tests/api.test.mjs (node --test)
+  formatSeconds, keyAction, speechErrorMessage, getSpeechRecognition,
+  appendTranscript, splitAnswerWithMarkers), config.js (DEFAULT_API_BASE =
+  null only), tests/api.test.mjs + tests/interaction.test.mjs (node --test)
 - tests/test_api_web.py
 - scripts/roman_urdu_flag.py (roman_urdu_flag, flag_answers_file; CLI on an
   answers.jsonl), tests/test_roman_urdu_flag.py
@@ -1183,8 +1214,54 @@
   silently; Pydantic validation is all-or-nothing; a dev-set improvement did not
   transfer to new pages; temperature 0 is not deterministic on GPU; mechanical
   checks prove the evidence is real page text, not that it defines the term
-- Web UI (Phase 13): premium beige + white design, plain HTML/CSS/JS (no
-  framework, no npm, no CDN, system fonts only). Left side: query (open to
+- Web UI (Phase 13): plain HTML/CSS/JS (no framework, no npm, no CDN, system
+  fonts only). Design since Step B1: monochrome editorial ("luxury hotel")
+  instead of Step A's beige + white.
+- Palette (Step B1), CSS variables only, no other hues: --ink #111111 (text,
+  primary button), --charcoal #2b2b2b (button hover), --graphite #4a4a48
+  (muted text), --stone #8a8a86, --mist #d9d9d6 (1px borders), --paper
+  #f4f3f0 (page), --white #ffffff (cards). Stone is 3.2:1 on paper (below AA
+  4.5:1), so muted TEXT uses graphite (8:1) and stone is used for non-text
+  details only (the disabled button background; disabled controls are exempt
+  from WCAG contrast). Errors: ink border + filled "!" icon + "ERROR" label,
+  no red. Typography: headings in a system serif stack ("Iowan Old Style",
+  "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif), large
+  and tight; body in the system sans stack; small uppercase letter-spaced
+  labels (ASK, ANSWER, SOURCES, ADMIN, ERROR). 2px corners, 1px mist borders,
+  no shadow (only the listening pulse), ink rule under the header, outline
+  status pill (filled ink for "Backend not configured"); 2px ink focus ring
+  with offset on every interactive element; prefers-reduced-motion turns off
+  animations and transitions
+- Enter rule (Step B1, replaces Step A's "Enter = newline"): Enter sends,
+  Shift+Enter inserts a new line; Enter is ignored during IME composition
+  (isComposing, or keyCode 229 for Safari; the browser default is kept so the
+  composition is confirmed) and while a request runs (no send, no new line).
+  Pure helper keyAction; the Ask button still submits; aria-live="polite"
+  on the result region
+- Voice input (Step B1): Web Speech API, mic button inside the input frame,
+  shown only when window.SpeechRecognition or webkitSpeechRecognition
+  exists; lang en-US, interimResults true, continuous false; the transcript
+  is appended to the text that was in the box (one space) and NEVER
+  auto-submits; aria-pressed + "Stop listening" while listening, click again
+  stops; a submit stops listening. Error codes map to fixed messages
+  (speechErrorMessage): not-allowed / service-not-allowed -> microphone
+  permission, no-speech, audio-capture -> no microphone, network -> voice
+  service unavailable, aborted -> silent, anything else -> generic. The
+  1000-character counter/validation applies after voice input. PRIVACY:
+  audio is processed by the browser vendor's speech service (e.g. Google
+  for Chrome), not on this PC; the UI says "Voice uses your browser's speech
+  service." A local Whisper model is a possible later phase
+- Citation markers (Step B1): splitAnswerWithMarkers turns [S<n>] (also
+  [s1], [ S1 ], [S1, S3]) into superscript badges (createElement, no
+  markup). The badge number is the 1-based position of that source's file +
+  page in dedupeCitations(citations), i.e. the numbered Sources list; two S
+  numbers on the same file + page share one number; S numbers that are not
+  among the citations are dropped (spacing repaired); repeated markers with
+  nothing between collapse; spaces before a marker are removed
+- MIME fix (Step B1): create_app calls mimetypes.add_type("text/javascript",
+  ".js" / ".mjs") and add_type("text/css", ".css") before the /ui mount, so
+  content types no longer depend on the Windows registry (process-wide,
+  idempotent) Left side: query (open to
   everyone, no password; Step A, IMPLEMENTED). Right side: PDF upload (admin
   only) + document list + job progress (Step B, planned; Step A shows a
   placeholder card without controls). The UI is a thin client: it only calls
@@ -1580,7 +1657,7 @@ Windows 11, PowerShell 5.1
 - Once tunneled, /query exposes filenames, doc_ids and document content to
   anyone with the URL; Cloudflare's ~100 s origin timeout is shorter than the
   120 s LLM timeout (expect a Cloudflare 524 instead of our 504; inferred)
-- The UI's JavaScript MIME type depends on the Windows mimetypes registry
+- Voice input sends audio to the browser vendor's speech service (not local)
 - web/tests/ is served under /ui/tests/ (test code only, no secrets)
 
 ## Planned roadmap changes
@@ -1590,14 +1667,17 @@ Windows 11, PowerShell 5.1
   controls, PDF limits and jobs retention.
 - Phase 13 adds: the premium web UI described in Key decisions (OCR/Docker stay
   optional). Step A (static UI at /ui + query panel, local) DONE 2026-11-29;
-  Step B admin panel, Step C tunnel + CORS + rate limit + CSRF, Step D Vercel
-  static deploy: planned.
+  Step B1 (monochrome redesign, Enter to send, voice input, citation
+  markers, MIME fix) DONE 2026-11-29; Step B2 admin panel, Step C tunnel +
+  CORS + rate limit + CSRF, Step D Vercel static deploy: planned.
 - Phase 14 adds: UI screenshots and a short demo in the README.
 
 ## Next precise task
-User: open http://127.0.0.1:8000/ui/ in a browser (Phase 13 Step A check),
-then push. The answer language rule is closed (FAIL, prompt unchanged); the
-regression baseline stays 20261129-172816. Next step (only when the user starts it): Phase 13 Step B, admin
-panel on the right side (upload, document list, job progress; localhost
-only). Steps C (tunnel, CORS, rate limit, CSRF) and D (Vercel) follow.
+User: restart the live API (the MIME fix needs a restart), open
+http://127.0.0.1:8000/ui/ in Chrome/Edge (voice) and Firefox (mic hidden),
+check Step B1, then push. The answer language rule is closed (FAIL, prompt
+unchanged); the regression baseline stays 20261129-172816. Next step (only
+when the user starts it): Phase 13 Step B2, admin panel on the right side
+(upload, document list, job progress; localhost only). Steps C (tunnel,
+CORS, rate limit, CSRF) and D (Vercel) follow.
 Phase 9 open items stay open.

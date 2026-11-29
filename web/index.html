@@ -6,58 +6,89 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.trycloudflare.com; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light">
   <title>Document Q&amp;A</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
+  <header class="masthead">
+    <div class="masthead-inner">
       <div>
+        <p class="eyebrow">Private document library</p>
         <h1>Document Q&amp;A</h1>
-        <p class="tagline">Answers from your PDFs, with the page they came from.</p>
+        <p class="lede">Answers drawn from your PDFs, each with the page it came from.</p>
       </div>
+      <p id="backend-status" class="status-pill" role="status"></p>
     </div>
-    <p id="backend-status" class="backend-status" role="status"></p>
   </header>
 
   <main class="layout">
     <section class="card query-card" aria-labelledby="query-title">
-      <h2 id="query-title">Ask a question</h2>
+      <p class="label">Ask</p>
+      <h2 id="query-title">What would you like to know?</h2>
+
       <form id="query-form" novalidate>
         <label for="question" class="visually-hidden">Question</label>
-        <textarea id="question" name="question" rows="5" maxlength="4000"
-                  placeholder="For example: What is a decision tree?"
-                  autocomplete="off" spellcheck="true"></textarea>
+        <div class="input-frame">
+          <textarea id="question" name="question" rows="4" maxlength="4000"
+                    placeholder="For example: What is a decision tree?"
+                    autocomplete="off" spellcheck="true"
+                    aria-describedby="input-hint char-count"></textarea>
+          <button id="mic-button" type="button" class="mic-button" hidden
+                  aria-pressed="false" aria-label="Start voice input" title="Start voice input">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+              <rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+
         <div class="form-row">
-          <span id="char-count" class="muted" aria-live="polite">0 / 1000</span>
-          <button id="ask-button" type="submit" class="button-primary">Ask</button>
+          <div class="hints">
+            <p id="input-hint" class="hint">Enter to send &middot; Shift+Enter for a new line</p>
+            <p id="voice-note" class="hint" hidden>Voice uses your browser's speech service.</p>
+            <p id="voice-message" class="hint voice-message" role="status" hidden></p>
+          </div>
+          <div class="actions">
+            <span id="char-count" class="counter">0 / 1000</span>
+            <button id="ask-button" type="submit" class="button-primary">Ask</button>
+          </div>
         </div>
       </form>
 
-      <div id="result" class="result" aria-live="polite" hidden>
-        <p id="result-text" class="result-text"></p>
-        <div id="citations-block" class="citations" hidden>
-          <h3>Sources</h3>
-          <ul id="citations-list"></ul>
-        </div>
-        <p id="result-timing" class="muted small"></p>
-      </div>
+      <div id="result-region" aria-live="polite">
+        <article id="result" class="answer" hidden>
+          <p class="label">Answer</p>
+          <p id="result-text" class="answer-text"></p>
+          <div id="citations-block" class="sources" hidden>
+            <p class="label">Sources</p>
+            <ol id="citations-list"></ol>
+          </div>
+          <p id="result-timing" class="timing"></p>
+        </article>
 
-      <p id="error" class="error" role="alert" hidden></p>
+        <div id="error" class="notice" role="alert" hidden>
+          <span class="notice-icon" aria-hidden="true">!</span>
+          <div>
+            <p class="label">Error</p>
+            <p id="error-text" class="notice-text"></p>
+          </div>
+        </div>
+      </div>
     </section>
 
     <aside class="card admin-card" aria-labelledby="admin-title">
+      <p class="label">Admin</p>
       <h2 id="admin-title">Admin (local only)</h2>
       <p class="muted">Uploading PDFs and the document list will appear here.
         They only work on this computer.</p>
     </aside>
   </main>
 
-  <footer class="site-footer muted small">
-    Answers come from a local model and may be wrong. Check the cited pages.
+  <footer class="colophon">
+    <p>Answers come from a local model and may be wrong. Check the cited pages.</p>
   </footer>
 </body>
 </html>

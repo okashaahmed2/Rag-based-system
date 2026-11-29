@@ -6,14 +6,19 @@ import {
   MAX_QUESTION_CHARS,
   NEUTRAL_MESSAGE,
   UNEXPECTED_RESPONSE_MESSAGE,
+  appendTranscript,
   checkQuestion,
   citationLabel,
   dedupeCitations,
   formatSeconds,
+  getSpeechRecognition,
   isTunnelOrigin,
+  keyAction,
   messageForStatus,
   parseErrorBody,
   resolveApiBase,
+  speechErrorMessage,
+  splitAnswerWithMarkers,
   viewForAnswer,
 } from "../js/api.js";
 import { DEFAULT_API_BASE } from "../config.js";
@@ -198,7 +203,15 @@ test("answered view", () => {
     text: "A tree [S1].",
     citations: [{ filename: "L.pdf", page_number: 4 }],
     seconds: 1.234,
+    segments: [{ type: "text", text: "A tree" }, { type: "marker", n: 1 }, { type: "text", text: "." }],
   });
+});
+
+test("non-answered views carry one text segment", () => {
+  const view = viewForAnswer({ ...answered, status: "not_found", answer: "Not here." });
+  assert.deepEqual(view.segments, [{ type: "text", text: "Not here." }]);
+  const neutral = viewForAnswer({ ...answered, status: "empty", answer: null });
+  assert.deepEqual(neutral.segments, [{ type: "text", text: NEUTRAL_MESSAGE }]);
 });
 
 test("not_found shows the server message", () => {

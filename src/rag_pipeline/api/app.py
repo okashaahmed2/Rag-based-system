@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import mimetypes
 import re
 import time
 from collections import Counter
@@ -844,6 +845,11 @@ def create_app(
     # Static UI, mounted LAST so no API route is shadowed. It sits behind the same
     # middleware (TrustedHost, body limit). StaticFiles refuses paths that resolve
     # outside the folder; html=True serves index.html for /ui/.
+    # Content types must not depend on the Windows registry (it can map .js to
+    # text/plain, and browsers refuse ES modules served that way).
+    mimetypes.add_type("text/javascript", ".js")
+    mimetypes.add_type("text/javascript", ".mjs")
+    mimetypes.add_type("text/css", ".css")
     app.mount(
         UI_PATH, StaticFiles(directory=app_settings.web_dir, html=True), name="ui"
     )

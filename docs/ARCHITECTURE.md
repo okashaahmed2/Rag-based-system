@@ -449,7 +449,7 @@ Plain HTML/CSS/JS in `web/` (no framework, no npm, no CDN, system fonts).
 One folder, two ways to serve it:
 
 ```
-LOCAL (Step A, implemented)
+LOCAL (Steps A + B1, implemented)
   browser -> http://127.0.0.1:8000/  -307-> /ui/
           -> /ui/* StaticFiles(RAG_WEB_DIR, html=True), behind TrustedHost + body limit
           -> fetch("/query")  same origin (apiBase "")
@@ -466,29 +466,56 @@ PUBLIC (planned: Step C tunnel, Step D Vercel)
 
 - Mount: `/ui` after every API route; a missing or non-folder `RAG_WEB_DIR`
   (default `web`, resolved under the project root) stops `create_app`
-  (`WebUiDirError`). No middleware, route or docs-off change.
+  (`WebUiDirError`). No middleware, route or docs-off change. Before the
+  mount, `create_app` registers `text/javascript` for `.js` / `.mjs` and
+  `text/css` for `.css` (`mimetypes.add_type`), so content types do not
+  depend on the Windows registry (Step B1).
 - Files: `index.html` (two columns: query panel left, "Admin (local only)"
-  placeholder right; stacks below 860 px; CSP meta tag), `styles.css`,
-  `app.js` (ES module, DOM only), `js/api.js` (pure helpers, no DOM),
-  `config.js` (`export const DEFAULT_API_BASE = null;` only). Every asset
-  path is relative (never starts with "/").
+  placeholder right; stacks below 880 px; CSP meta tag; inline mic SVG),
+  `styles.css`, `app.js` (ES module, DOM only), `js/api.js` (pure helpers,
+  no DOM), `config.js` (`export const DEFAULT_API_BASE = null;` only). Every
+  asset path is relative (never starts with "/").
+- Design (Step B1): monochrome editorial. Palette as CSS variables only:
+  ink #111111, charcoal #2b2b2b, graphite #4a4a48, stone #8a8a86, mist
+  #d9d9d6, paper #f4f3f0, white #ffffff (pytest checks that no other colour
+  appears). Text uses ink / charcoal / graphite (WCAG AA on paper and
+  white); stone (3.2:1) is for non-text details only. System serif headings,
+  system sans body, small uppercase labels, 2px corners, 1px mist borders,
+  no shadow, 2px ink focus ring, errors as ink + "!" icon + ERROR label,
+  answer card with an ink left rule, numbered Sources list,
+  prefers-reduced-motion respected.
 - Backend choice (`resolveApiBase`): page host 127.0.0.1/localhost -> ""
   (same origin); else `?api=` if it is exactly
   `^https://[a-z0-9-]+\.trycloudflare\.com$`; else `DEFAULT_API_BASE` if it
   matches; else null ("Backend not configured", Ask disabled).
-- Query flow: textarea (1..1000 characters after trimming, client check only;
-  Enter = newline) -> POST {apiBase}/query {question} (130 s AbortController
-  timeout, credentials omit) -> answered: answer + deduplicated "filename —
-  page N" list; not_found: server message; no_citations / bad_citations /
-  empty: one neutral message; total_seconds small and muted. Errors map HTTP
-  status (and network / timeout) to fixed messages; non-JSON bodies are
-  handled; raw bodies are never shown.
+- Query flow: textarea (1..1000 characters after trimming, client check only)
+  -> Enter sends, Shift+Enter new line, Enter ignored during IME composition
+  and while a request runs (`keyAction`) -> POST {apiBase}/query {question}
+  (130 s AbortController timeout, credentials omit) -> answered: answer with
+  superscript source markers + numbered, deduplicated "filename — page N"
+  list; not_found: server message; no_citations / bad_citations / empty: one
+  neutral message; total_seconds small and muted. Errors map HTTP status
+  (and network / timeout) to fixed messages; non-JSON bodies are handled;
+  raw bodies are never shown.
+- Citation markers (`splitAnswerWithMarkers`): each `[S<n>]` (also `[s1]`,
+  `[ S1 ]`, `[S1, S3]`) becomes a badge numbered by the position of that
+  source's file + page in the Sources list; S numbers on the same file +
+  page share a number; unknown S numbers are dropped; adjacent equal markers
+  collapse.
+- Voice input (Web Speech API, Step B1): mic button inside the input frame,
+  shown only if `SpeechRecognition` / `webkitSpeechRecognition` exists;
+  en-US, interim results, not continuous; the transcript is appended to the
+  box (never auto-submitted); aria-pressed "Stop listening" while active;
+  fixed error messages (`speechErrorMessage`, "aborted" silent). Audio is
+  processed by the browser vendor's speech service, not locally (the UI
+  says so); a local Whisper model is a possible later phase.
 - Rendering rule: textContent / createElement only. innerHTML, outerHTML,
   insertAdjacentHTML, document.write, eval, new Function and string
-  setTimeout are banned in `web/` (pytest scan).
+  setTimeout are banned in `web/`, and so are localStorage, sessionStorage
+  and document.cookie (nothing is stored in the browser) (pytest scan).
 - Tests: `tests/test_api_web.py` (pytest) and `node --test
   "web/tests/*.test.mjs"` (built-in Node runner, no packages).
-- Admin panel (Step B, planned) will call the Phase 12 endpoints from
+- Admin panel (Step B2, planned) will call the Phase 12 endpoints from
   localhost only: POST /upload, GET /documents, GET /status/{job_id} with
   X-Admin-Password. Security is enforced in the backend; the UI only shows
   or hides controls. The admin password stays in browser memory only
