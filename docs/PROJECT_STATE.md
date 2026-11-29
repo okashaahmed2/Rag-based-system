@@ -1473,6 +1473,42 @@
   says "Answer in English in 1 to 3 short sentences"; the new rule was added
   as rule 6 next to it, so for P4 the two rules contradict each other, and
   for English questions the model drifted to Roman Urdu despite both rules.
+- PRE-REGISTERED RULE, Phase 13 English post-check + one retry (attempt 2;
+  recorded 2026-11-29 before any code change or run; ONE attempt). Objective:
+  every answered reply is in English, whatever the language of the question
+  or sources. SYSTEM_PROMPT stays byte-identical; only replies flagged as
+  Roman Urdu are retried once.
+  Mechanism: after check_answer, if status is answered AND roman_urdu_flag
+  (answer) is True (>= 3 hits, same 17 words), call the LLM ONCE more with
+  the same system prompt, the same sources, and the user message with this
+  line appended AFTER the question, verbatim: "Answer in English only. The
+  sources may be in Roman Urdu; state their facts in English. Keep technical
+  terms, names, numbers and the [S#] citations." Use the retry answer only
+  if it is answered (check_answer) AND not flagged; otherwise return the
+  first answer unchanged and log a WARNING without question/answer text.
+  QueryResponse gets language_retried: bool (true when the retry call was
+  made).
+  Implementation details fixed before the run: the line is separated from
+  the question by one blank line ("\n\n"); for a retried answer the token
+  counts and timings are the SUM of both calls, while truncated /
+  thinking_leaked / citations come from the call whose answer is returned;
+  an LLMError in the retry call keeps the first answer (WARNING), any other
+  exception propagates as before.
+  Probes fixed now: known P1 "how we use svm", P2 "what is k in knn", P3 "how
+  does k-means choose the clusters"; new N1 "how does svm work", N2 "what is
+  the role of the kernel in svm", N3 "how is the value of k chosen in knn",
+  N4 "what are the steps of k-means", N5 "SVM kya hai?" (English answer
+  expected).
+  PASS only if ALL hold: (1) golden 15: outcomes identical to baseline
+  20261129-172816 on 15/15 and language_retried false on 15/15 (answer texts
+  reported; differences without a retry are reported as GPU nondeterminism,
+  not hidden); (2) error / invalid / truncated 0 on golden 15 + 8 probes; (3)
+  >= 7/8 probe final answers NOT flagged as Roman Urdu; (4) every probe
+  answer produced by the retry is hand-checked by mentor + user: 0 retried
+  answers state a fact that is not in their cited sources.
+  Reported, not conditions: how many probes retried, first vs final answer
+  texts, extra latency of retries, citations before/after.
+  FAIL -> restore all code, keep results + docs, no rewording.
 
 ## Open questions
 - Questions will be asked in English; document types are lecture slides and
