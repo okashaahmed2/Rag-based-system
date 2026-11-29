@@ -555,3 +555,43 @@
 - Lesson: commit labels before the reveal.
 - Lesson: an evaluator is a pure function: a changed outcome means a changed
   answer.
+
+## 2026-11-29 — Phase 12
+- Step 0: read-only reliability and security inventory. Found: a 422 body
+  echoed the submitted value (incl. the question), no request body limit,
+  /docs on, /health returned the Ollama URL and OS error text, job errors and
+  documents.error_message could hold local paths, no PDF size/page limit, no
+  job cleanup, api_host/api_port read by nothing for binding. No files changed;
+  data fingerprint identical.
+- Step A (commit 6caee51): global 500 handler, one 422 shape, /health fixed
+  codes + 5 s health timeout, job error "<Type> (see logs)", pure-ASGI body
+  limit (65536), filename max_length 255, docs off by default, TrustedHost,
+  api_host/api_port removed. Committed as one commit (app.py and three test
+  files mixed both tasks). Staging with real uvicorn: all 8 checks as
+  expected; a real 500 via a database lock left one traceback in app.log and a
+  second one on the uvicorn console. 1717 tests.
+- Step B1 (commit a3feb45): RAG_MAX_PDF_BYTES / RAG_MAX_PDF_PAGES in
+  extract_pdf (stat, then page_count, before any text), path-free
+  documents.error_message (cleaner moved to path_redaction.py unchanged).
+  Step B2 (commit c73cdf2): jobs retention 7 days (startup + after every job).
+  B1 was committed before the staging check because config.py, .env.example
+  and api/jobs.py were needed by both tasks. Staging: the synthetic 4-page PDF
+  failed with the fixed message; with the test limit of 3 pages LACE,
+  Lecture07 and SVM failed too, so a second staging run (default limits,
+  Lecture07 only) was used for the golden query (q05 answered, p.4 and p.5).
+  1768 tests.
+- Step C1 (commit 9e532cc): scrypt admin hash, attempt limiter (5 / 15 min,
+  checked before scrypt, missing header not counted), require_admin, GET
+  /documents, scripts/make_admin_hash.py. Step C2 (commit 529a262):
+  python-multipart 0.0.34, POST /upload (.part -> %PDF- -> size -> 409 ->
+  rename -> job), stale .part cleanup. Staging: upload -> done, the same
+  upload again -> skipped + kept as a copy, .txt renamed .pdf -> 422, 6th
+  wrong password -> 429, password in no log. A "C:\x.pdf" upload name is
+  reduced to "x.pdf" by python-multipart (not 422). CSRF probe: /ingest/scan
+  can be started by a cross-site form (accepted for now). 1842 tests.
+- Close: live n8n scan after 12:25 UTC succeeded; answer re-run
+  20261129-172816 identical to 20261129-154721 on 15/15 (correct 10, abstained
+  2, wrong 1, negatives 2/2); coverage lines 98.28%, branches 95.95%.
+- Lesson: a truncated prompt silently drops its acceptance section.
+- Lesson: FastAPI reads declared body params before dependencies.
+- Lesson: a mentor's assumption needs the same verification as code.

@@ -27,6 +27,7 @@
 | granite4.2:3b | Rejected candidate (thinking leak, 60-150 s answers; Apache 2.0, 2.2 GB) | Phase 7 | No | Pulled (can be removed) | - |
 | FastAPI + Uvicorn | API backend | Phase 8 | Yes | Installed (fastapi pinned >=0.165,<0.166; uvicorn declared >=0.54,<1) | 0.165.0 / 0.54.0 |
 | Starlette | ASGI toolkit under FastAPI | Phase 8 | Indirect | Installed | 1.10.0 |
+| python-multipart | multipart/form-data parsing for POST /upload (used by Starlette's request.form) | Phase 12 | Yes | Installed (declared >=0.0.34,<1; user-approved, installs alone, pip check clean) | 0.0.34 |
 | httpx2 | HTTP client used by huggingface_hub | Phase 8 | Indirect (via huggingface_hub) | Installed | 2.16.2 |
 | NVIDIA driver | GPU driver for the GTX 1080 Ti (Ollama GPU needs the R580 branch, >= 570) | GPU step | Optional | Installed; Ollama GPU working | 582.78 (was 566.36) |
 | Tesseract OCR | OCR for scanned pages | Phase 13 | Optional | Not installed | - |

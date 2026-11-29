@@ -82,6 +82,17 @@
 - Phase 11 Step 3 (pytest-cov d221375, model_construct refactor 9564dd8,
   re-run + docs/EVALUATION.md 0397431): COMPLETE
 - Phase 11 (testing and final evaluation metrics): COMPLETE (2026-11-29)
+- Phase 12 Step 0 (read-only reliability and security inventory): COMPLETE
+  (2026-11-29)
+- Phase 12 Step A (error-response hardening, request limits, exposure controls,
+  api_host/api_port removed): COMPLETE (commit 6caee51)
+- Phase 12 Step B1 (PDF size/page limits, path-free document errors): COMPLETE
+  (commit a3feb45)
+- Phase 12 Step B2 (jobs retention): COMPLETE (commit c73cdf2)
+- Phase 12 Step C1 (admin password + GET /documents): COMPLETE (commit 9e532cc)
+- Phase 12 Step C2 (POST /upload): COMPLETE (commit 529a262)
+- Phase 12 Close (regression check + docs): COMPLETE (2026-11-29)
+- Phase 12 (reliability and security): COMPLETE (2026-11-29)
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -523,6 +534,64 @@
 - prepare_document(path, *, chunk_size, chunk_overlap): per-file chunk count
   and SHA-256 identical before/after the refactor on all 8 corpus files
 - 1641 pytest tests passing
+- Phase 12 Step 0 (read-only): only Ollama listening (127.0.0.1:11434); live
+  status.db (mode=ro) 4 done documents, 5 scan jobs (4 empty scans), 0
+  error_message values with a drive path; app.log 931 lines, 230 with ":\",
+  never rotated; 1641 tests; data fingerprint identical before/after. Found: a
+  422 body echoed the submitted value (question marker echoed: True), no HTTP
+  body size limit (uvicorn has no body option), /docs and /openapi.json on,
+  api_host/api_port read by nothing for binding
+- Phase 12 Step A on staging (run 20261129-163416, real uvicorn): /health 200
+  with ollama.error null and no URL/":\"/OS text; Content-Length 200000 -> 413;
+  chunked body > 65536 -> 413; Host evil.example -> 400; /docs, /openapi.json,
+  /redoc -> 404; 1500-char question -> 422 without the marker; /ingest/scan
+  with Host 127.0.0.1:8000 -> 202, job succeeded; a real 500 (staging
+  status.db held under an exclusive lock > 5 s) -> {"detail": "Internal server
+  error"}, exactly one traceback entry in app.log, uvicorn also printed
+  "Exception in ASGI application" on its console; Ctrl+Break stopped uvicorn
+  cleanly; live data fingerprint identical; an old .env with RAG_API_HOST /
+  RAG_API_PORT is ignored (extra="ignore", tested); 1717 tests
+- Phase 12 Step B on staging (run 20261129-165321, RAG_MAX_PDF_PAGES=3, 8 eval
+  PDFs + a synthetic 4-page PDF): synthetic failed on attempt 1 with
+  "PdfTooManyPagesError: 4 pages exceeds the limit of 3"; LACE (4 pages),
+  Lecture07 (15) and SVM (36) failed the same way (test limit); partly_blank
+  (3 pages) done; scanned_notes needs_ocr; not_a_pdf and password failed; the
+  SVM duplicate stayed in the inbox (its document failed, attempts 1); 0
+  documents.error_message values with ":\". Run 20261129-165434 (default
+  limits, Lecture07 only): done, 17 chunks; golden q05 answered citing
+  Lecture07 p.4 and p.5. Live fingerprint identical; 1768 tests
+- Phase 12 Step C on staging (run 20261129-171341, throwaway hash in the
+  staging process env only): /documents without header 401, with header 200;
+  /upload Lecture07 -> 202 -> job succeeded -> /documents lists it done (17
+  chunks); the same upload again -> 202, job succeeded, skipped "already
+  ingested", kept as "Lecture07_DecisionTrees (1).pdf" in processed/; a .txt
+  renamed .pdf -> 422 "File is not a PDF"; 6 wrong passwords -> 401 x5 then
+  429, the correct password while locked -> 429; no .part left; the
+  throwaway password found 0 times in the console log and app.log; live
+  fingerprint identical; 1842 tests
+- /upload auth order: a raw ASGI request without the password gets 401 with 0
+  body reads (FastAPI parses declared body params before dependencies, so
+  /upload declares none)
+- CSRF probe (TestClient, no custom headers): POST /ingest/scan with text/plain
+  or form-urlencoded -> 202 and a scan starts; POST /ingest and /query with
+  either type -> 422; multipart POST /upload without X-Admin-Password -> 401,
+  nothing written
+- python-multipart reduces old-IE full paths ("C:\...\x.pdf",
+  "\\server\share\x.pdf") to the base name before the app sees it (tested:
+  saved as x.pdf inside the inbox); "../", "..\", "sub/", CON.pdf, .txt,
+  "a.pdf:stream" -> 422
+- Phase 12 Close: live n8n check (status.db mode=ro, cutoff 2026-11-29 17:25
+  PKT = 12:25:00 UTC): 1 job after the cutoff, scan succeeded (created
+  2026-11-29T12:25:33Z, error null); 6 job rows in total; 4 done documents
+- Answer re-run 20261129-172816 (Phase 12 Close): 15/15 identical to
+  20261129-154721 (outcomes, citations, token counts, answer texts): correct
+  10, abstained 2, wrong 1, negatives 2/2; only wall times differ (median 0.96
+  s, max 18.51 s)
+- Coverage (Phase 12 Close, same command as Phase 11): lines 98.28%
+  (3322/3380), branches 95.95% (735/766); api/admin 99.17% lines / 95.45%
+  branches, api/documents 100% (no branches), api/limits 100% / 95.45%,
+  api/upload 95.08% / 100%, path_redaction 90.48% / 100%
+- 1842 pytest tests passing
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -543,8 +612,9 @@
 - Chroma batches larger than get_max_batch_size() = 5461 (batching logic tested with
   small limits only)
 - Concurrent writers to the same store (single process assumed)
-- SQLite under concurrent access (busy timeout 5 s set, never exercised)
-- Status store on the real data/status.db (tests use tmp_path only)
+- SQLite under concurrent writers (a held exclusive lock was exercised on
+  staging in Phase 12 Step A: the 5 s busy timeout ran out -> 500; two real
+  writers never)
 - A possible figure/table area on research paper page 3 (line-level column switches)
 - retrieve() and build_retrieval_context() on real data (real model, real stores):
   tests use tmp stores and a stub model only; no real evaluation run yet (Step 2)
@@ -574,8 +644,14 @@
   cited chunks); NLI-based check not tried
 - Evaluator on a larger or independent golden set (13 answerable questions,
   only 1 wrong example, facts written by the project authors)
-- Answer determinism beyond one re-run
+- Answer determinism beyond one re-run (Phase 12 Close made it two: both 15/15
+  identical)
 - Coverage of scripts/ (not measured)
+- 413 on a real large /upload (pytest only)
+- Job pruning with real old rows (pytest with a fake clock only; staging runs
+  had nothing older than 7 days)
+- 409 on a real server (pytest only; on staging the first upload had already
+  moved to processed/, so the same name was accepted)
 
 ## Files and responsibilities
 - AGENTS.md / CLAUDE.md: agent rules (CLAUDE.md imports AGENTS.md)
@@ -666,8 +742,8 @@
 - src/rag_pipeline/status_db.py also holds jobs: JobKind, JobStatus, JobRecord,
   create_job_or_get_active, mark_job_*, get_job, get_active_job,
   recover_interrupted_jobs; schema v2 + _MIGRATIONS
-- src/rag_pipeline/embeddings.py also holds apply_hf_runtime_env;
-  src/rag_pipeline/config.py also holds api_host, api_port
+- src/rag_pipeline/embeddings.py also holds apply_hf_runtime_env
+  (api_host / api_port were removed from config.py in Phase 12 Step A)
 - tests/test_api_app.py, tests/test_api_jobs.py, tests/test_api_ingest.py,
   tests/test_api_validation.py, tests/test_api_query.py,
   tests/test_inbox_one_file.py, tests/test_status_db_jobs.py
@@ -708,6 +784,36 @@
 - docs/EVALUATION.md: final evaluation report
 - tests/test_expected_facts.py, test_check_expected_facts.py,
   test_answer_eval.py, test_run_answer_eval.py, test_compare_answer_labels.py
+- src/rag_pipeline/api/app.py also holds handle_unexpected_error (500),
+  handle_validation_error (one 422 shape), ValidationErrorResponse,
+  OLLAMA_HEALTH_ERRORS, HEALTH_CHECK_TIMEOUT_SECONDS (5.0), the middleware
+  order, the admin guard, routes /documents and /upload
+- src/rag_pipeline/api/limits.py: BodySizeLimitMiddleware (pure ASGI, per-path
+  limits), parse_content_length, BodyTooLargeError (413),
+  InvalidContentLengthError (400)
+- src/rag_pipeline/api/admin.py: scrypt hash format (parse_password_hash,
+  make_password_hash, verify_password), AttemptLimiter, AdminGuard,
+  build_admin_guard, require_admin (X-Admin-Password)
+- src/rag_pipeline/api/documents.py: GET /documents (DocumentItem,
+  DocumentsResponse, documents_newest_first)
+- src/rag_pipeline/api/upload.py: POST /upload (save_upload via <uuid4>.part,
+  UploadResponse, upload_body_limit), remove_stale_part_files
+- src/rag_pipeline/api/jobs.py also holds job_error_message, prune_old_jobs
+- src/rag_pipeline/path_redaction.py: path_variants, replace_paths (moved from
+  api/jobs.py; used for job summaries and documents.error_message)
+- src/rag_pipeline/extraction.py also holds PdfTooLargeError,
+  PdfTooManyPagesError (max_bytes / max_pages keywords of extract_pdf)
+- src/rag_pipeline/status_db.py also holds prune_finished_jobs, current_time
+- src/rag_pipeline/config.py also holds api_max_body_bytes, api_docs_enabled,
+  api_allowed_hosts, admin_password_hash, max_pdf_bytes, max_pdf_pages,
+  job_retention_days
+- src/rag_pipeline/llm.py check_ollama also takes a timeout keyword
+- scripts/make_admin_hash.py: getpass twice, >= 12 characters, prints only the
+  RAG_ADMIN_PASSWORD_HASH line, writes no file
+- tests/test_api_hardening.py, test_api_limits.py, test_pdf_limits.py,
+  test_jobs_retention.py, test_api_admin.py, test_api_upload.py
+- eval/results/answers/20261129-172816_all-minilm-l6-v2_600_120_llama3-2-3b.json:
+  Phase 12 Close regression run
 
 ## Key decisions
 - Python 3.11 only; n8n 2.14.2 via npm -> FastAPI URL from n8n:
@@ -905,8 +1011,9 @@
   itself crashed; run_job catches Exception only; failure to record job state ->
   CRITICAL, never re-raised
 - /ingest takes a plain file name already in the inbox (whitelist validation,
-  resolved parent must be the inbox; no upload, no python-multipart); invalid
-  requests never create a job; error messages never echo the name or a path
+  resolved parent must be the inbox); invalid requests never create a job;
+  error messages never echo the name or a path (uploads go through the separate
+  admin-only /upload, Phase 12 Step C)
 - /query answers fail closed: text only for answered; fixed message for
   not_found; null for no_citations/bad_citations/empty; "not found" is HTTP 200
 - /query errors: RetrievalError 503, LLMUnavailable/ModelNotFound 503,
@@ -982,17 +1089,47 @@
   side: query (open to everyone, no password). Right side: PDF upload (admin
   only) + document list + job progress. The UI is a thin client: it only calls
   the FastAPI endpoints and never touches ChromaDB, SQLite or files directly.
-- Admin access PLANNED (Phase 12): one shared admin password; no accounts, no
-  usernames, no login page. Rules: only a salted hash is stored in .env (Python
-  stdlib hashlib, no new dependency); the backend checks it on every /upload
-  request (hiding a button is not security); constant-time comparison
-  (hmac.compare_digest); limit on wrong attempts; the password is never logged
-  and never stored in the browser (memory only, re-enter after refresh). Valid
-  for localhost only; HTTPS is required before any network exposure.
-- Upload flow PLANNED: admin uploads a PDF -> /upload validates (password, size
-  limit, real PDF check, safe file name) -> file saved to data/inbox -> existing
-  single-file ingest job -> UI polls /status. n8n keeps scanning data/inbox on
-  its schedule.
+- Admin access IMPLEMENTED (Phase 12 Step C1, 9e532cc): one shared admin
+  password; no accounts, no usernames, no login page. Only a scrypt hash is
+  stored (RAG_ADMIN_PASSWORD_HASH, "scrypt$16384$8$1$<salt_b64>$<hash_b64>",
+  16-byte salt from secrets.token_bytes, 32-byte key, stdlib hashlib; created by
+  scripts/make_admin_hash.py); a malformed value stops startup; unset -> admin
+  endpoints 503 "Admin access is not configured" (fail closed). The password
+  comes in the X-Admin-Password header on every admin request (hiding a button
+  is not security); scrypt is recomputed and compared with hmac.compare_digest;
+  missing or wrong -> 401 "Invalid admin password" (same body). Lockout: 5
+  wrong passwords within 15 min -> 429 for 15 min, checked BEFORE scrypt; a
+  correct password does not end an active lockout; a correct password outside
+  a lockout clears earlier failures; a MISSING header is not counted (a page
+  without the header cannot lock the admin out); in memory, process-wide (not
+  per client), reset on restart. The password and header value are never
+  logged, returned or put in an exception message (tests + staging logs).
+  Settings hide input values in every startup error (hide_input_in_errors) and
+  keep the hash out of repr. Never stored in the browser (UI: memory only, re-
+  enter after refresh). Valid for localhost only; HTTPS is required before any
+  network exposure
+- GET /documents (admin only): the documents table from SQLite (doc_id,
+  filename, status, attempts, chunk_count, error_message, created_at,
+  updated_at), updated_at newest first; no paths, no chunk text
+- Upload flow IMPLEMENTED (Phase 12 Step C2, 529a262): POST /upload (admin,
+  multipart field "file"; python-multipart approved). require_admin runs before
+  the body is read (the route declares no body parameter). Original file name
+  through check_filename_format (fixed 422, never echoed) -> <inbox>/<uuid4>.part
+  (a scan only sees *.pdf) -> first 5 bytes "%PDF-" else 422 "File is not a
+  PDF" -> bytes counted, over RAG_MAX_PDF_BYTES -> 413 -> name already in the
+  inbox -> 409 "A file with this name is already in the inbox" (never
+  overwritten) -> no-overwrite rename to the final name in the same folder; the
+  .part is removed on any failure -> existing single-file ingest job (202 with
+  job_id); another job active -> 202, job_id null, note "Saved; it will be
+  ingested by the next scan". Duplicate content needs no special code
+  (ingestion skips it, placement keeps a copy in processed/). At startup *.part
+  files older than 1 hour are deleted from the inbox (WARNING with the count):
+  the only deletion in the project, never any other file. UI polls /status;
+  n8n keeps scanning data/inbox on its schedule
+- python-multipart reduces old-IE full paths ("C:\...", "\\server\...") to the
+  base name before the app sees the file name, so such an upload is saved
+  under its base name inside the inbox (not 422); a 422 would need an own
+  multipart parser
 - PRE-REGISTERED RULE, Phase 11 Step 2 answer evaluation (recorded before any real
   answer-eval run): scripts/run_answer_eval.py on a copy of eval store
   all-minilm-l6-v2_600_120, llama3.2:3b, GPU, temperature 0, top_k 5, golden set
@@ -1020,6 +1157,52 @@
   (a new corpus needs a new store and breaks comparison)
 - IngestContext now requires chunk_size >= 100 (shared validate_chunk_values)
 - NLI citation check not adopted (no cached model, lexical check caught q12)
+- Phase 12 rule: API response bodies never contain an absolute path, OS or
+  httpx error text, a URL, a traceback or any submitted value; logs (local,
+  git-ignored) may keep full detail
+- Unhandled exception -> 500 {"detail": "Internal server error"}, traceback
+  logged once by the app's handler (uvicorn prints its own copy on its
+  console); HTTPException handling unchanged
+- One 422 shape everywhere: {"detail": [{"loc", "msg", "type"}]} without
+  input/ctx/url; bad /ingest and /upload file names use it too (fixed msg)
+- /health ollama.error is a fixed code: unavailable | timeout |
+  model_not_found | bad_response; health checks use a 5.0 s timeout
+  (HEALTH_CHECK_TIMEOUT_SECONDS, passed as check_ollama(timeout=...)); answer
+  chats keep the 120 s client timeout and byte-identical requests
+- Job-level error_message (stored, shown by /status) is "<Type> (see logs)";
+  per-file summary errors keep their text with paths replaced by file names
+- api_host / api_port settings removed (Phase 12 Step A): the bind address
+  comes only from uvicorn --host / --port (keep 127.0.0.1); staging no longer
+  writes RAG_API_HOST / RAG_API_PORT; an old .env with them is ignored
+- Request body limit RAG_API_MAX_BODY_BYTES (default 65536, >= 1024) in a pure
+  ASGI middleware: Content-Length over the limit -> 413 before reading; invalid
+  Content-Length -> 400; bodies without Content-Length are counted while
+  streaming; per-path limits: /upload = RAG_MAX_PDF_BYTES + 65536
+- Interactive docs off by default (RAG_API_DOCS_ENABLED=false: /docs, /redoc,
+  /openapi.json -> 404)
+- TrustedHostMiddleware with RAG_API_ALLOWED_HOSTS (default 127.0.0.1,
+  localhost; "*" refused); n8n's Host 127.0.0.1:8000 is allowed (tested on
+  staging). Middleware order: ServerErrorMiddleware -> TrustedHost -> body
+  limit -> ExceptionMiddleware -> routes (a bad Host is refused whatever the
+  body size; no body is read)
+- PDF limits RAG_MAX_PDF_BYTES (50 MiB = 52428800, >= 1024) and
+  RAG_MAX_PDF_PAGES (500, >= 1), checked in extract_pdf (the only reader of
+  the bytes; the page count needs the opened document): stat() size first (file
+  not read), then page_count (no page text); PdfTooLargeError /
+  PdfTooManyPagesError subclass PdfExtractionError with fixed, path-free
+  messages; retry and placement unchanged (moves to failed/ after 3 attempts)
+- documents.error_message is stored path-free (replace_paths: full path,
+  resolved path and parent folder -> file name); logs keep full detail; rows
+  from before Phase 12 Step B1 are not migrated
+- Jobs retention RAG_JOB_RETENTION_DAYS (7, >= 1): prune_finished_jobs deletes
+  only succeeded/failed jobs that finished before the cutoff, in one
+  transaction; queued/running rows and the documents table are never touched;
+  no schema change (user_version 2), no new index (expected ~288 scans/day x 7
+  days ~ 2016 rows); runs at startup (after recover_interrupted_jobs) and after
+  every job; a prune failure is a WARNING only; a just-finished job stays
+  readable by GET /status (n8n)
+- No Ollama retry in the API: n8n already retries ingestion calls, and /query
+  should fail fast with 503
 
 ## Open questions
 - Questions will be asked in English; document types are lecture slides and
@@ -1055,7 +1238,8 @@ Ollama 0.40.19 (auto-updated from 0.40.18; was 0.40.17) | llama3.2:3b |
 granite4.2:3b (rejected) | pydantic 2.14.3 declared (>=2.14,<3, Phase 10) |
 fastapi 0.165.0 | starlette 1.10.0 | uvicorn 0.54.0 (declared >=0.54,<1) |
 anyio 4.16.0 | httpx2 2.16.2 (via huggingface_hub) | NVIDIA driver 582.78 (was 566.36) |
-pytest-cov 7.1.0 | coverage 7.17.5
+pytest-cov 7.1.0 | coverage 7.17.5 | python-multipart 0.0.34 (declared
+>=0.0.34,<1, Phase 12 Step C2; installed alone, pip check clean)
 
 ## Hardware (verified)
 Intel Core i5-14400F (10C/16T), 15.8 GB RAM (2 x 8 GB DDR4-3200, dual channel; 5.99-6.82 GB free with
@@ -1067,7 +1251,6 @@ Windows 11, PowerShell 5.1
 ## Risks
 - Windows console (cp1252) cannot print some characters (e.g. emoji) from extracted text;
   app.log is UTF-8 and unaffected. Revisit when text is logged to console.
-- Free RAM 6.6 GB at check time; review before choosing the Ollama model (Phase 7)
 - Test PDFs in data/inbox are git-ignored (local only)
 - Line endings: git LF->CRLF warnings on Windows; add .gitattributes in Phase 14.
 - Only 15-token margin at 600 (max 241) -> token guard needed in Phase 4 Step 2 (done)
@@ -1108,7 +1291,9 @@ Windows 11, PowerShell 5.1
   cross-volume folder setting makes every move fail (reported, file stays)
 - A file that stays in the inbox after its last allowed attempt can only happen if the
   move keeps failing; it is retried every run (WARNING each time)
-- Duplicate copies pile up in processed/ (no dedup of files, by design: never delete)
+- Duplicate copies pile up in processed/ (no dedup of files, by design: never
+  delete); since Phase 12 duplicate uploads add to them (staging: the same
+  upload twice -> "Lecture07_DecisionTrees (1).pdf")
 - safe_move on non-Windows uses hard link + unlink (untested); a crash between them
   leaves the file in both places -> next run moves the inbox copy as 'name (1).pdf'
   (no loss, one extra copy). Test on Linux before Docker (Phase 13).
@@ -1148,8 +1333,6 @@ Windows 11, PowerShell 5.1
   (Phase 9, not a delay); the workflow uses 127.0.0.1
 - A 404 from /api/chat is always reported as "model not found" (a wrong base
   URL also gives 404)
-- llm.chat opens a new HTTP connection per call (~0.15 s); Phase 8 can reuse
-  one client
 - Cold model load 2-35 s after Ollama unloads the model (keep_alive ~5 min)
 - llama3.2:3b license: Llama 3.2 Community License ("Built with Llama" in the
   README, Phase 14)
@@ -1161,16 +1344,29 @@ Windows 11, PowerShell 5.1
   CPU path stays documented)
 - OLLAMA_VULKAN is true in the server config; CUDA was chosen (check
   server.log library= after updates)
-- Jobs table grows without cleanup; /health 500 if Chroma/SQLite fail; /health
-  shows the Ollama URL/OS error text; RAG_API_HOST accepts 0.0.0.0 (Phase 12)
-- Absolute paths still appear in logs and in the documents table error_message
+- /health is 500 (fixed body) if Chroma/SQLite fail, e.g. a database lock held
+  longer than the 5 s busy timeout (staging, Phase 12 Step A)
+- Absolute paths still appear in logs (by design, local and git-ignored);
+  documents.error_message rows from before Phase 12 Step B1 are not migrated
+  (0 such rows in the live DB at Phase 12 Close)
+- CSRF: POST /ingest/scan takes no body, so a page in a browser on this machine
+  can start a scan (form text/plain / urlencoded -> 202); accepted for now (it
+  only processes the inbox), revisit in Phase 13 with the web UI. /upload is
+  protected by the X-Admin-Password header (a form cannot set it)
+- On a 500 the uvicorn console also prints its own traceback ("Exception in
+  ASGI application"); app.log has exactly one entry from the app's handler
+- An over-limit PDF is still hashed twice per attempt (scan + ingest_document,
+  streamed) before the size/page check fails it; 3 attempts until failed/
+- The admin lockout is global (not per client): anyone who can reach the API
+  can lock admin access for 15 min with 5 wrong headers
+- The admin lockout counter is in memory and resets on every restart
 - HF env vars process-wide, sticky, inherited by child processes
 - uvicorn --reload re-runs startup recovery; v2 db unreadable by code <= e4f7ec3
-- 422 has two shapes (string detail for bad names, list for malformed bodies)
 - File replaced between /ingest validation and the job -> new bytes ingested
 - "Execute step" on an n8n POST node sends a real request (an extra scan job)
 - Imported workflow timezone not applied (set it in the n8n UI after import)
-- Empty-inbox scans every 5 min add job rows and log lines
+- Empty-inbox scans every 5 min add job rows and log lines (job rows are pruned
+  after 7 days since Phase 12 Step B2; log lines are not)
 - Staging and live share logs/app.log
 - Staging runs accumulate in data/staging/ (never deleted by the script)
 - Glossary code exists but is not exposed by the API (Phase 10 PARTIAL)
@@ -1182,14 +1378,15 @@ Windows 11, PowerShell 5.1
 - fact matching cannot see negation by itself; hand label is the final say
 
 ## Planned roadmap changes
-- Phase 12 adds: admin password check, POST /upload (size limit, PDF
-  magic-bytes check, file name sanitising, python-multipart dependency to be
-  approved then), GET /documents (list from SQLite).
+- Phase 12 (DONE 2026-11-29): admin password check, POST /upload (size limit,
+  PDF magic-bytes check, file name check, python-multipart 0.0.34), GET
+  /documents, plus error-response hardening, request limits, exposure
+  controls, PDF limits and jobs retention.
 - Phase 13 adds: the premium web UI described in Key decisions (OCR/Docker stay
   optional).
 - Phase 14 adds: UI screenshots and a short demo in the README.
 
 ## Next precise task
-Phase 12 Step 0: read-only check for reliability and security (retries,
-limits, hardening; admin password check, /upload, /documents as planned).
-Phase 9 open items stay open.
+Phase 13 Step 0: read-only check for the web UI (static HTML/CSS/JS served by
+FastAPI as described in Key decisions; OCR and Docker optional). Phase 9 open
+items stay open.

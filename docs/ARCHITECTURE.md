@@ -255,31 +255,69 @@ golden set + SHA-256
 - GPU (GTX 1080 Ti, from 2026-11-27): median ~0.96 s, prompt eval ~2580 tok/s,
   generation ~94 tok/s.
 
-## API (Phase 8)
+## API (Phase 8, hardened in Phase 12)
 - App factory: rag_pipeline.api.app:create_app, run with
-  `uvicorn ... --factory` (one worker, one process, 127.0.0.1:8000). Importing
-  the package builds nothing.
+  `uvicorn ... --factory --host 127.0.0.1 --port 8000` (one worker, one
+  process). The bind address comes only from these uvicorn flags (no setting).
+  Importing the package builds nothing.
 - Lifespan (once per start, before any request): build_ingest_context
   (status store + document recovery + model + collection), then
-  recover_interrupted_jobs, then one shared httpx.Client for Ollama. The
-  RetrievalContext reuses the ingest context's store, collection and model.
-  The client is closed on shutdown. A setup failure stops the server.
-- Endpoints (all plain def, run in FastAPI's threadpool; Pydantic models for
+  recover_interrupted_jobs, then prune_old_jobs (finished jobs older than
+  RAG_JOB_RETENTION_DAYS), then remove_stale_part_files (inbox *.part older
+  than 1 hour), then one shared httpx.Client for Ollama. The RetrievalContext
+  reuses the ingest context's store, collection and model. The client is
+  closed on shutdown. A setup failure stops the server; a prune or .part
+  cleanup failure is only a WARNING. The admin guard (parsed hash + attempt
+  limiter) is built by create_app from the settings.
+- Endpoints (plain def in FastAPI's threadpool, except /upload: async def,
+  blocking file and database work in run_in_threadpool; Pydantic models for
   every request and response):
 
 | Method + path | Codes | Purpose |
 |---|---|---|
-| GET /health | 200 | status ok/degraded, embedding model, chunk count, document counts, active job, Ollama check |
+| GET /health | 200 / 500 | status ok/degraded, embedding model, chunk count, document counts, active job, Ollama check (fixed error codes) |
 | POST /ingest/scan | 202 | start a scan job, or return the active job (already_running) |
-| POST /ingest | 202 / 404 / 409 / 422 | ingest one file already in the inbox (body {filename}) |
+| POST /ingest | 202 / 404 / 409 / 422 | ingest one file already in the inbox (body {filename}, max 255 chars) |
 | GET /status/{job_id} | 200 / 404 | one job (kind, target, status, timestamps, error, summary) |
 | POST /query | 200 / 422 / 502 / 503 / 504 | answer with citations and sources |
+| GET /documents | 200 / 401 / 429 / 503 | admin: every document from SQLite, updated_at newest first |
+| POST /upload | 202 / 401 / 409 / 413 / 422 / 429 / 503 | admin: save one PDF (multipart field "file") in the inbox and start its ingest job |
 
-- Jobs: queued -> running -> succeeded (summary) | failed ("Type: message").
+Every path can also answer 400 (bad Host or invalid Content-Length), 413
+(body too large) and 500 (unhandled error).
+
+- Response bodies never contain an absolute path, an OS or httpx error text, a
+  URL, a traceback or a submitted value; logs may keep full detail:
+  - unhandled exception -> 500 {"detail": "Internal server error"}, traceback
+    logged once by handle_unexpected_error (the uvicorn console prints its own
+    copy); HTTPException bodies unchanged ({"detail": "..."});
+  - every 422 -> {"detail": [{"loc", "msg", "type"}]} (input, ctx, url
+    dropped), also for bad /ingest and /upload file names (fixed msg);
+  - /health ollama.error is unavailable | timeout | model_not_found |
+    bad_response; each health request to Ollama uses a 5.0 s timeout, answer
+    chats keep RAG_LLM_TIMEOUT_SECONDS (120 s);
+  - a job's own error_message is "<Type> (see logs)".
+- Middleware order (outermost first):
+
+```
+ServerErrorMiddleware (Starlette; runs handle_unexpected_error)
+  -> TrustedHostMiddleware    Host not in RAG_API_ALLOWED_HOSTS -> 400, no body read
+  -> BodySizeLimitMiddleware  over RAG_API_MAX_BODY_BYTES (65536; /upload:
+                              RAG_MAX_PDF_BYTES + 65536) -> 413; bad Content-Length -> 400;
+                              no Content-Length: counted while streaming
+  -> ExceptionMiddleware (HTTPException, RequestValidationError) -> routes
+```
+
+- /docs, /redoc and /openapi.json exist only with RAG_API_DOCS_ENABLED=true
+  (default false: 404).
+- Jobs: queued -> running -> succeeded (summary) | failed ("<Type> (see logs)").
   "succeeded" means the job finished even if some documents failed; "failed"
   means the job itself crashed. A failure to record job state is logged
   CRITICAL and never re-raised. Jobs still queued/running at startup are
-  marked failed (interrupted).
+  marked failed (interrupted). After every job, finished jobs older than
+  RAG_JOB_RETENTION_DAYS (7) are deleted (prune_finished_jobs: succeeded /
+  failed only, one transaction, documents never touched); the job that just
+  finished stays readable by /status.
 - At most one active job of any kind (checked in one immediate transaction,
   plus the partial unique index idx_jobs_one_active). /ingest/scan returns the
   active job (202); /ingest answers 409 with it.
@@ -289,8 +327,46 @@ golden set + SHA-256
 - /query fails closed: answer text only for answered, the fixed not-found
   message for not_found, null for no_citations / bad_citations / empty;
   "not found" is HTTP 200. Errors: retrieval 503, LLM unavailable or model
-  missing 503, invalid LLM response 502, LLM timeout 504; anything else 500.
-  The question is never logged or echoed.
+  missing 503, invalid LLM response 502, LLM timeout 504; anything else 500
+  (fixed body). No retry of Ollama calls (n8n retries ingestion calls; /query
+  fails fast). The question is never logged or echoed.
+- Admin access (api/admin.py, require_admin dependency): one shared password,
+  only its scrypt hash in RAG_ADMIN_PASSWORD_HASH
+  (scrypt$16384$8$1$<salt_b64>$<hash_b64>, made by scripts/make_admin_hash.py,
+  validated at startup). Per request, header X-Admin-Password:
+
+```
+no hash configured            -> 503 "Admin access is not configured"
+locked out (checked BEFORE scrypt; a correct password does not unlock)
+                              -> 429 "Too many failed attempts; try again later"
+header missing (not counted)  -> 401 "Invalid admin password"
+scrypt + hmac.compare_digest
+  wrong (counted; 5 in 15 min -> 15 min lockout)   -> 401 (same body)
+  right (clears earlier failures)                  -> request runs
+```
+
+  The limiter is in memory and process-wide; it resets on restart. The
+  password is never logged or returned.
+- /upload flow (api/upload.py; the route declares no body parameter, so
+  require_admin runs before the multipart body is read):
+
+```
+request.form() -> field "file" -> file name through check_filename_format (422)
+  -> <inbox>/<uuid4>.part   first 5 bytes %PDF- (else 422 "File is not a PDF"),
+                            bytes counted (over RAG_MAX_PDF_BYTES -> 413)
+  -> name already in the inbox -> 409 (never overwritten)
+  -> no-overwrite rename .part -> <name>.pdf (same folder; .part removed on any failure)
+  -> single-file ingest job (202 job_id), or another job active ->
+     202 job_id null "Saved; it will be ingested by the next scan"
+```
+
+  python-multipart reduces old-IE full paths ("C:\...", "\\server\...") to the
+  base name before the app sees them. Duplicate content is handled by normal
+  ingestion (skipped "already ingested", copy kept in processed/).
+- PDF limits at ingestion (extract_pdf): RAG_MAX_PDF_BYTES (50 MiB) by stat()
+  before reading, RAG_MAX_PDF_PAGES (500) by page_count before any page text;
+  fixed path-free messages (PdfTooLargeError / PdfTooManyPagesError); normal
+  retry and placement. documents.error_message is stored path-free.
 - Hugging Face stays offline: HF_HUB_DISABLE_TELEMETRY=1 (and HF_HUB_OFFLINE=1
   with local_files_only) are set in the process before the model library is
   imported.
@@ -365,16 +441,19 @@ extract_page_glossary(doc_id, page)
 - Not exposed by the API: the glossary failed its pre-registered test
   (2026-11-28). scripts/glossary_smoke.py runs it on the eval store only.
 
-## Planned: web UI and admin upload (not implemented)
+## Planned: web UI (Phase 13, not implemented)
+
+The admin endpoints it will call are implemented (Phase 12, see API above):
 
 ```
 Browser UI (static files served by FastAPI)
-  -> POST /query                   (everyone)
-  -> POST /upload + admin password (admin) -> data/inbox -> ingest job
-  -> GET /status/{job_id}, GET /documents
+  -> POST /query                                        (everyone)
+  -> POST /upload + X-Admin-Password (admin, implemented) -> data/inbox -> ingest job
+  -> GET /status/{job_id}, GET /documents + X-Admin-Password (implemented)
 ```
 
-Security is enforced in the backend; the UI only shows or hides controls.
+Security is enforced in the backend; the UI only shows or hides controls. The
+admin password stays in browser memory only (re-enter after a refresh).
 
 ## Local services
 n8n 127.0.0.1:5678 (npm, listens on ::) | FastAPI 127.0.0.1:8000 | Ollama 127.0.0.1:11434
