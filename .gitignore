@@ -7,6 +7,12 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
+# --- Coverage data and reports (pytest-cov) ---
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
 # --- Packaging build metadata (created by `pip install -e .`) ---
 *.egg-info/
 
