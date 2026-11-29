@@ -174,6 +174,57 @@ user or n8n -> FastAPI /query -> retriever (embed query, top-k from ChromaDB)
 - Configuration changes are decided by a pre-registered rule (compare_eval.py);
   baseline 600/120 MiniLM.
 
+## Evaluation (Phase 11)
+Answer-level evaluation on top of the Phase 6 retrieval metrics. Results and
+discussion: [EVALUATION.md](EVALUATION.md).
+
+- Golden set lines may carry `expected_facts`: 1..5 groups of 1..5 alternative
+  strings (answerable questions only). A group matches when any alternative
+  occurs as a whole item (`fact_matches`: NFC + casefold + whitespace collapse,
+  `(?<!\w)ALT(?!\w)`). `scripts/check_expected_facts.py` proves every group
+  occurs on an expected page (same cleaning as ingestion).
+- `scripts/run_answer_eval.py` flow:
+
+```
+golden set + SHA-256
+  -> check_ollama (failure: exit 1, no question run)
+  -> shutil.copytree data/eval/stores/<config>/ -> data/eval/answer_runs/<ts>/store/
+     (run folder must not exist; the original store is never opened)
+  -> manifest check on the copy (run_eval code), before the model load
+  -> answer_question per question (real read path on the copy)
+  -> classify_answer + lexical_citation_check (answer_eval.py, pure)
+  -> eval/results/answers/<ts>_<config>_<llm>.json (tracked; ids, statuses,
+     outcomes, reasons, cited file/page, tokens, timings; no question, answer
+     or chunk text)
+  -> data/eval/answer_runs/<ts>/answers.jsonl (git-ignored; answer text for
+     hand labels)
+```
+
+- Outcomes (`classify_answer`):
+
+| Question | Answer status | Outcome |
+|---|---|---|
+| answerable | not_found | abstained |
+| answerable | no_citations / bad_citations / empty | invalid |
+| answerable | answered, no expected_facts | needs_label |
+| answerable | answered, citation hit AND every fact group in the answer text (`[S#]` removed) | correct |
+| answerable | answered, otherwise | wrong (`citation_miss`, `missing_fact_groups=[...]`) |
+| negative | not_found | correct_refusal |
+| negative | answered | false_answer |
+| negative | other | invalid |
+| any | exception during the question | error |
+
+- Lexical citation check: every number in the answer and every matched fact
+  alternative must occur in the cited chunk texts (union of all cited
+  chunks, not per sentence): supported / unsupported (missing tokens) /
+  not_checkable / not_applicable. The chunk text reaches the evaluator via
+  `RagAnswer.source_texts` (repr=False; not part of the `/query` response).
+- `scripts/compare_answer_labels.py RESULT.json LABELS.json` checks the
+  pre-registered rule against blind hand labels: (1) error, invalid and
+  truncated 0; (2) agreement >= 12/13 answerable and 2/2 negatives
+  (needs_label / invalid never agree); (3) false-correct 0. Exit 0 PASS,
+  1 FAIL, 2 invalid input. Run 20261129-040010: PASS.
+
 ## Answering (Phase 7)
 - LLM: Ollama at http://127.0.0.1:11434 (not localhost: Windows resolves
   localhost to ::1 first, Ollama listens on IPv4 only, ~2.2 s per connection),

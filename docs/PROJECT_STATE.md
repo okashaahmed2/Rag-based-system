@@ -74,6 +74,14 @@
   diagnosis + fixes (commits 91c9604, f880245), test FAIL (run 20261128-215441)
 - Phase 10 (structured extraction): PARTIAL (2026-11-28): glossary module kept,
   no /extract endpoint (failed the pre-registered test)
+- Phase 11 Step 0 (read-only inventory): COMPLETE (2026-11-29)
+- Phase 11 Step 1 (expected_facts, answer_eval, lexical citation check,
+  check_expected_facts, run_answer_eval): COMPLETE (commit 04bb152)
+- Phase 11 Step 2 (pre-registered rule 0a221f9, blind hand labels +
+  compare_answer_labels bb5068b, rule PASS): COMPLETE
+- Phase 11 Step 3 (pytest-cov d221375, model_construct refactor 9564dd8,
+  re-run + docs/EVALUATION.md 0397431): COMPLETE
+- Phase 11 (testing and final evaluation metrics): COMPLETE (2026-11-29)
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -492,6 +500,29 @@
   PASS. 3/16 pages differed between the two runs at temperature 0 (dev 2/8,
   test 1/8)
 - 1493 pytest tests passing
+- Golden set has expected_facts on all 13 answerable questions (18 groups),
+  every group found on an expected page (check_expected_facts exit 0) and
+  checked by hand against the PDFs by the mentor (2026-11-29)
+- fact_matches: NFC + casefold + whitespace collapse, word boundaries
+  (?<!\w)ALT(?!\w): "0.24" does not match "0.246", "similar" does not match
+  "similarly"
+- Answer run 20261129-040010 (llama3.2:3b, GPU, top_k 5, copy of 600_120):
+  correct 10, abstained 2 (q01, q03), wrong 1 (q12), negatives 2/2
+  correct_refusal; error/invalid/truncated 0; lexical supported 10,
+  unsupported 1 (q12, missing "initial centroid"), not_applicable 4; wall
+  median 0.98 s, max 27.57 s (first question, cold load)
+- PRE-REGISTERED Phase 11 rule PASS: auto vs blind hand labels 13/13
+  answerable + 2/2 negatives, false-correct 0; labels committed (bb5068b)
+  before the reveal
+- Re-run 20261129-154721: 15/15 identical outcomes, citations and answer
+  texts; median 1.12 s, max 31.02 s (q01, 28.07 s model load)
+- Coverage (pytest-cov 7.1.0, coverage 7.17.5, source rag_pipeline, branch):
+  lines 98.24% (2851/2902), branches 95.65% (637/666); lowest vector_store
+  90.24%, extraction 93.41%, api/validation 93.55%, status_db 94.90%,
+  embeddings 97.01%
+- prepare_document(path, *, chunk_size, chunk_overlap): per-file chunk count
+  and SHA-256 identical before/after the refactor on all 8 corpus files
+- 1641 pytest tests passing
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -522,8 +553,9 @@
 - Real Ollama 404 (model missing), timeout and server-down paths (mock tests only)
 - Whether q03's answer chunk (LACE p.2 "Pipeline" paragraph) was among the
   retrieved chunks (page-level check only)
-- Faithfulness of answers (cited source supports the claim): not measured
-  automatically; manual review only
+- Faithfulness of answers: automatic lexical check (numbers + matched facts in
+  the cited chunks, union) since Phase 11; meaning-level faithfulness still
+  manual
 - llama3.2:3b on documents or questions beyond the 15-question golden set
 - Ollama total duration per question (rag_smoke.py does not print it)
 - Concurrent encode under load (only 3 queries during one scan tested)
@@ -538,6 +570,12 @@
 - Glossary definition faithfulness: not checkable mechanically (check_items
   proves the evidence is page text containing the term, not that it defines it)
 - Larger models for structured extraction: not tried
+- Per-sentence citation support (the lexical check uses the union of the
+  cited chunks); NLI-based check not tried
+- Evaluator on a larger or independent golden set (13 answerable questions,
+  only 1 wrong example, facts written by the project authors)
+- Answer determinism beyond one re-run
+- Coverage of scripts/ (not measured)
 
 ## Files and responsibilities
 - AGENTS.md / CLAUDE.md: agent rules (CLAUDE.md imports AGENTS.md)
@@ -656,6 +694,20 @@
   data/eval/glossary_runs/ (git-ignored)
 - tests/test_structured_output.py, tests/test_glossary.py,
   tests/test_glossary_smoke.py
+- src/rag_pipeline/answer_eval.py: AnswerOutcome, classify_answer,
+  lexical_citation_check
+- src/rag_pipeline/evaluation.py also holds expected_facts parsing,
+  normalize_match_text, fact_matches, FactGroupMatch, match_fact_groups
+- src/rag_pipeline/answering.py: RagAnswer.source_texts (repr=False, not in
+  the API response)
+- src/rag_pipeline/preparation.py also holds validate_chunk_values
+- scripts/check_expected_facts.py, scripts/run_answer_eval.py,
+  scripts/compare_answer_labels.py
+- eval/results/answers/: answer result files + hand labels (tracked);
+  data/eval/answer_runs/<ts>/: store copy + answers.jsonl (git-ignored)
+- docs/EVALUATION.md: final evaluation report
+- tests/test_expected_facts.py, test_check_expected_facts.py,
+  test_answer_eval.py, test_run_answer_eval.py, test_compare_answer_labels.py
 
 ## Key decisions
 - Python 3.11 only; n8n 2.14.2 via npm -> FastAPI URL from n8n:
@@ -954,6 +1006,20 @@
   (3) 0 false-correct (no hand-wrong answer is auto-correct). Reported, not
   conditions: correct/abstained/wrong counts, lexical check counts, latency.
   FAIL -> auto outcome is not used as a gate; hand labels stand; diagnose first.
+- correct = right facts (direction/negation) AND an expected page cited; a
+  right answer citing a wrong page is wrong (grounding failure, q12)
+- Outcomes: correct / abstained / wrong / invalid / needs_label / error;
+  negatives correct_refusal / false_answer
+- Answer evals run on a fresh copy of the eval store (Chroma rewrites files
+  on query)
+- Hand labels are blind and committed before the automatic outcomes are
+  revealed; the automatic evaluator is accepted as the regression check
+  (Phase 11 rule PASS)
+- Coverage is reported, not gated (no fail_under)
+- Phase8_Concepts_and_Interview_QA.pdf stays out of the eval corpus
+  (a new corpus needs a new store and breaks comparison)
+- IngestContext now requires chunk_size >= 100 (shared validate_chunk_values)
+- NLI citation check not adopted (no cached model, lexical check caught q12)
 
 ## Open questions
 - Questions will be asked in English; document types are lecture slides and
@@ -970,6 +1036,12 @@
   definition must be page text), pattern-based candidates ("X = Y", "X kya
   hai?", "X is a ..."), a larger model on 11 GB VRAM (verify first). Any retry
   needs NEW test pages and a new pre-registered rule
+- Per-sentence citation check (map each sentence to its own [S#] chunks
+  instead of the union of cited chunks)?
+- NLI model for meaning-level citation support (none cached; a download and
+  approval would be needed)?
+- A larger golden set incl. questions on Phase8_Concepts_and_Interview_QA.pdf
+  (needs a new eval store)?
 
 ## Verified versions
 Python 3.11.9 | pip 26.3 | setuptools 84.2.1 (upgraded from 65.5.0 by the
@@ -982,7 +1054,8 @@ git 2.55.0 | node 24.14.1 | npm 11.11.0 | n8n 2.14.2 | httpx 0.28.1 |
 Ollama 0.40.19 (auto-updated from 0.40.18; was 0.40.17) | llama3.2:3b |
 granite4.2:3b (rejected) | pydantic 2.14.3 declared (>=2.14,<3, Phase 10) |
 fastapi 0.165.0 | starlette 1.10.0 | uvicorn 0.54.0 (declared >=0.54,<1) |
-anyio 4.16.0 | httpx2 2.16.2 (via huggingface_hub) | NVIDIA driver 582.78 (was 566.36)
+anyio 4.16.0 | httpx2 2.16.2 (via huggingface_hub) | NVIDIA driver 582.78 (was 566.36) |
+pytest-cov 7.1.0 | coverage 7.17.5
 
 ## Hardware (verified)
 Intel Core i5-14400F (10C/16T), 15.8 GB RAM (2 x 8 GB DDR4-3200, dual channel; 5.99-6.82 GB free with
@@ -1028,9 +1101,6 @@ Windows 11, PowerShell 5.1
   query_by_embedding without doc_ids still returns them
 - Expected failures are logged once by extraction and once by ingestion (one line,
   no traceback)
-- ingestion passes Settings.model_construct(chunk_size, chunk_overlap) to
-  prepare_document (validation skipped; any other Settings field would silently use
-  its default) -> refactor prepare_document to take chunk values (Phase 11)
 - An IngestContext built by hand could pair a model with the wrong name (only
   build_ingest_context guarantees they match)
 
@@ -1107,6 +1177,9 @@ Windows 11, PowerShell 5.1
 - check_items returns a 3-tuple (accepted, reasons, remapped count)
 - scripts/glossary_smoke.py prints page text, terms and definitions to the
   console (manual script; nothing of it is logged)
+- The answer evaluator is validated on one wrong example only
+- Facts and labels come from the project authors (not independent)
+- fact matching cannot see negation by itself; hand label is the final say
 
 ## Planned roadmap changes
 - Phase 12 adds: admin password check, POST /upload (size limit, PDF
@@ -1117,6 +1190,6 @@ Windows 11, PowerShell 5.1
 - Phase 14 adds: UI screenshots and a short demo in the README.
 
 ## Next precise task
-Phase 11 Step 0: read-only check for testing and final evaluation metrics
-(separate correct / abstained / wrong for /query; automatic citation-check
-candidate). Phase 9 open items stay open.
+Phase 12 Step 0: read-only check for reliability and security (retries,
+limits, hardening; admin password check, /upload, /documents as planned).
+Phase 9 open items stay open.

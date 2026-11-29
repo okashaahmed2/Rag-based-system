@@ -531,3 +531,27 @@
 - Planning only: web UI (beige + white, query left, admin upload right) and
   single admin password decided. Upload + admin check go in Phase 12, the UI in
   Phase 13. Nothing implemented.
+
+## 2026-11-29 — Phase 11
+- Step 0: read-only inventory (tests, environment, eval assets, gap analysis).
+  No files changed; live and eval store fingerprints identical before/after
+  the test run.
+- Step 1: expected_facts in the golden set format, fact matching helpers,
+  answer_eval.py (outcomes + lexical citation check), RagAnswer.source_texts,
+  check_expected_facts.py, run_answer_eval.py (commit 04bb152). Mentor checked
+  the facts against the PDFs; weak alternatives removed: q04 "63", q05
+  "class", q08 group 0; q10 group replaced; q07 "similarly" added. 18 groups,
+  all found on an expected page.
+- Step 2: rule pre-registered (commit 0a221f9) before the first run; run
+  20261129-040010; blind hand labels + compare_answer_labels.py committed
+  before the reveal (commit bb5068b); rule PASS, agreement 15/15,
+  false-correct 0.
+- Step 3: pytest-cov (commit d221375; lines 98.24%, branches 95.65%);
+  prepare_document takes chunk values, model_construct removed (commit
+  9564dd8; per-file chunk hashes identical before/after); re-run
+  20261129-154721 identical on 15/15; docs/EVALUATION.md (commit 0397431).
+  1641 tests passing.
+- Lesson: valid citation format is not grounding.
+- Lesson: commit labels before the reveal.
+- Lesson: an evaluator is a pure function: a changed outcome means a changed
+  answer.

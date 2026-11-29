@@ -8,6 +8,7 @@
 | pydantic-settings | Typed config from env/.env | Phase 1 | Yes | Installed | 2.16.2 |
 | pydantic | Data validation (structured LLM output) | Phase 10 | Yes | Installed (declared >=2.14,<3; was transitive via pydantic-settings) | 2.14.3 |
 | pytest | Automated tests | Phase 1 | Yes (dev) | Installed | 9.2.0 |
+| pytest-cov + coverage | Test coverage measurement | Phase 11 | Optional (dev) | Installed (pytest-cov>=7.1,<8 in dev extra; report only) | 7.1.0 / 7.17.5 |
 | logging | Logs (stdlib) | Phase 1 | Yes | Built in | - |
 | n8n | Workflow orchestration | Phase 9 | Yes | Running; workflow RAG ingest (scheduled) published on the live API | 2.14.2 |
 | Node.js / npm | Runtime for n8n | Phase 9 | Yes | Installed | 24.14.1 / 11.11.0 |
