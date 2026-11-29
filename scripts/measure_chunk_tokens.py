@@ -103,7 +103,9 @@ def build_report(model: SentenceTransformer, pdfs: list[Path]) -> list[str]:
     all_chunks: list[ChunkTokens] = []
     for pdf in pdfs:
         try:
-            prepared = prepare_document(pdf, settings)
+            prepared = prepare_document(
+                pdf, chunk_size=settings.chunk_size, chunk_overlap=settings.chunk_overlap
+            )
         except PdfExtractionError as exc:
             logger.warning("Skipping %s: %s", pdf.name, exc)
             skipped.append(f"{pdf.name}: extraction error: {exc}")

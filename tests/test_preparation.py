@@ -9,9 +9,14 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-from rag_pipeline.config import Settings
+from rag_pipeline.config import MIN_CHUNK_SIZE, Settings
 from rag_pipeline.extraction import PdfExtractionError, compute_file_doc_id
-from rag_pipeline.preparation import DocumentChunk, PreparedDocument, prepare_document
+from rag_pipeline.preparation import (
+    DocumentChunk,
+    PreparedDocument,
+    prepare_document,
+    validate_chunk_values,
+)
 
 HEADER = "ACME Course Notes Header"
 METADATA_KEYS = {"doc_id", "filename", "page_number", "chunk_index", "char_start", "char_end"}
@@ -35,8 +40,8 @@ def _write_pdf(path: Path, page_texts: list[str | None]) -> Path:
     return path
 
 
-def _settings(chunk_size: int = 800, chunk_overlap: int = 120) -> Settings:
-    return Settings(_env_file=None, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+def _chunks(chunk_size: int = 800, chunk_overlap: int = 120) -> dict[str, int]:
+    return {"chunk_size": chunk_size, "chunk_overlap": chunk_overlap}
 
 
 @pytest.fixture
@@ -48,7 +53,7 @@ def text_pdf(tmp_path: Path) -> Path:
 
 
 def test_metadata_on_every_chunk(text_pdf: Path) -> None:
-    result = prepare_document(text_pdf, _settings())
+    result = prepare_document(text_pdf, **_chunks())
 
     assert isinstance(result, PreparedDocument)
     assert len(result.chunks) > result.page_count  # several chunks per page
@@ -64,7 +69,7 @@ def test_metadata_on_every_chunk(text_pdf: Path) -> None:
 
 
 def test_chunk_ids_unique_and_doc_id_is_file_hash(text_pdf: Path) -> None:
-    result = prepare_document(text_pdf, _settings())
+    result = prepare_document(text_pdf, **_chunks())
 
     ids = [chunk.chunk_id for chunk in result.chunks]
     assert len(set(ids)) == len(ids)
@@ -72,7 +77,7 @@ def test_chunk_ids_unique_and_doc_id_is_file_hash(text_pdf: Path) -> None:
 
 
 def test_filename_is_basename_only(text_pdf: Path) -> None:
-    result = prepare_document(text_pdf, _settings())
+    result = prepare_document(text_pdf, **_chunks())
 
     assert result.filename == "lecture.pdf"
     for chunk in result.chunks:
@@ -82,7 +87,7 @@ def test_filename_is_basename_only(text_pdf: Path) -> None:
 
 
 def test_to_metadata_has_exact_keys_and_primitive_values(text_pdf: Path) -> None:
-    chunk = prepare_document(text_pdf, _settings()).chunks[0]
+    chunk = prepare_document(text_pdf, **_chunks()).chunks[0]
 
     metadata = chunk.to_metadata()
 
@@ -100,8 +105,8 @@ def test_to_metadata_has_exact_keys_and_primitive_values(text_pdf: Path) -> None
 
 
 def test_custom_chunk_settings_are_applied_and_recorded(text_pdf: Path) -> None:
-    default = prepare_document(text_pdf, _settings())
-    small = prepare_document(text_pdf, _settings(chunk_size=200, chunk_overlap=0))
+    default = prepare_document(text_pdf, **_chunks())
+    small = prepare_document(text_pdf, **_chunks(chunk_size=200, chunk_overlap=0))
 
     assert (small.chunk_size, small.chunk_overlap) == (200, 0)
     assert (default.chunk_size, default.chunk_overlap) == (800, 120)
@@ -109,19 +114,50 @@ def test_custom_chunk_settings_are_applied_and_recorded(text_pdf: Path) -> None:
     assert all(len(chunk.text) <= 200 for chunk in small.chunks)
 
 
-def test_default_settings_used_when_none(
-    text_pdf: Path, monkeypatch: pytest.MonkeyPatch
+def test_chunk_values_are_required_keywords(text_pdf: Path) -> None:
+    with pytest.raises(TypeError):
+        prepare_document(text_pdf)  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        prepare_document(text_pdf, 800, 120)  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    ("chunk_size", "chunk_overlap", "message"),
+    [
+        (MIN_CHUNK_SIZE - 1, 0, f"chunk_size must be >= {MIN_CHUNK_SIZE}"),
+        (0, 0, f"chunk_size must be >= {MIN_CHUNK_SIZE}"),
+        (200, -1, "chunk_overlap must be >= 0 and smaller than chunk_size"),
+        (200, 200, "chunk_overlap must be >= 0 and smaller than chunk_size"),
+        (True, 0, "chunk_size must be an int"),
+        (200.0, 0, "chunk_size must be an int"),
+        (200, "10", "chunk_overlap must be an int"),
+    ],
+)
+def test_invalid_chunk_values_raise_before_reading(
+    tmp_path: Path, chunk_size: object, chunk_overlap: object, message: str
 ) -> None:
-    custom = _settings(chunk_size=300, chunk_overlap=30)
-    monkeypatch.setattr("rag_pipeline.preparation.get_settings", lambda: custom)
+    # The PDF does not exist: a ValueError (not PdfExtractionError) proves no read happened.
+    with pytest.raises(ValueError, match=message):
+        prepare_document(
+            tmp_path / "missing.pdf",
+            chunk_size=chunk_size,  # type: ignore[arg-type]
+            chunk_overlap=chunk_overlap,  # type: ignore[arg-type]
+        )
 
-    result = prepare_document(text_pdf)
 
-    assert (result.chunk_size, result.chunk_overlap) == (300, 30)
+def test_chunk_rules_match_settings(text_pdf: Path) -> None:
+    for size, overlap in ((MIN_CHUNK_SIZE, 0), (MIN_CHUNK_SIZE, MIN_CHUNK_SIZE - 1)):
+        Settings(_env_file=None, chunk_size=size, chunk_overlap=overlap)
+        validate_chunk_values(size, overlap)
+    for size, overlap in ((MIN_CHUNK_SIZE - 1, 0), (200, 200), (200, -1)):
+        with pytest.raises(ValueError):
+            Settings(_env_file=None, chunk_size=size, chunk_overlap=overlap)
+        with pytest.raises(ValueError):
+            validate_chunk_values(size, overlap)
 
 
 def test_same_file_twice_gives_identical_result(text_pdf: Path) -> None:
-    assert prepare_document(text_pdf, _settings()) == prepare_document(text_pdf, _settings())
+    assert prepare_document(text_pdf, **_chunks()) == prepare_document(text_pdf, **_chunks())
 
 
 def test_renamed_copy_has_same_ids_and_different_filename(
@@ -130,8 +166,8 @@ def test_renamed_copy_has_same_ids_and_different_filename(
     copy = tmp_path / "renamed_copy.pdf"
     shutil.copyfile(text_pdf, copy)
 
-    original = prepare_document(text_pdf, _settings())
-    renamed = prepare_document(copy, _settings())
+    original = prepare_document(text_pdf, **_chunks())
+    renamed = prepare_document(copy, **_chunks())
 
     assert renamed.doc_id == original.doc_id
     assert [c.chunk_id for c in renamed.chunks] == [c.chunk_id for c in original.chunks]
@@ -143,7 +179,7 @@ def test_renamed_copy_has_same_ids_and_different_filename(
 def test_no_text_pdf_needs_ocr_with_zero_chunks(tmp_path: Path) -> None:
     pdf = _write_pdf(tmp_path / "scanned.pdf", [None, None])
 
-    result = prepare_document(pdf, _settings())
+    result = prepare_document(pdf, **_chunks())
 
     assert result.needs_ocr is True
     assert result.chunks == ()
@@ -154,7 +190,7 @@ def test_no_text_pdf_needs_ocr_with_zero_chunks(tmp_path: Path) -> None:
 def test_partly_blank_pdf_lists_blank_page_without_chunks(tmp_path: Path) -> None:
     pdf = _write_pdf(tmp_path / "partly.pdf", [_body(1, 5), None, _body(3, 5)])
 
-    result = prepare_document(pdf, _settings())
+    result = prepare_document(pdf, **_chunks())
 
     assert result.needs_ocr is False
     assert result.pages_without_text == (2,)
@@ -167,16 +203,16 @@ def test_invalid_pdf_raises_pdf_extraction_error(tmp_path: Path) -> None:
     fake.write_bytes(b"this is not a pdf")
 
     with pytest.raises(PdfExtractionError):
-        prepare_document(fake, _settings())
+        prepare_document(fake, **_chunks())
 
 
 def test_missing_file_raises_pdf_extraction_error(tmp_path: Path) -> None:
     with pytest.raises(PdfExtractionError):
-        prepare_document(tmp_path / "missing.pdf", _settings())
+        prepare_document(tmp_path / "missing.pdf", **_chunks())
 
 
 def test_repeated_header_removed_before_chunking(text_pdf: Path) -> None:
-    result = prepare_document(text_pdf, _settings())
+    result = prepare_document(text_pdf, **_chunks())
 
     assert result.headers_footers_removed == 4
     assert all(HEADER not in chunk.text for chunk in result.chunks)
@@ -186,7 +222,7 @@ def test_repeated_header_removed_before_chunking(text_pdf: Path) -> None:
 def test_prepare_document_writes_no_files(text_pdf: Path, tmp_path: Path) -> None:
     before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
 
-    prepare_document(text_pdf, _settings())
+    prepare_document(text_pdf, **_chunks())
 
     assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
 
@@ -195,7 +231,7 @@ def test_logs_one_summary_line_without_text_or_filename(
     text_pdf: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.DEBUG, logger="rag_pipeline.preparation"):
-        result = prepare_document(text_pdf, _settings())
+        result = prepare_document(text_pdf, **_chunks())
 
     records = [r for r in caplog.records if r.name == "rag_pipeline.preparation"]
     assert len(records) == 1

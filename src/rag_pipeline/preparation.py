@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rag_pipeline.chunking import TextChunk, chunk_pages
 from rag_pipeline.cleaning import clean_pages, remove_repeated_headers_footers
-from rag_pipeline.config import Settings, get_settings
+from rag_pipeline.config import MIN_CHUNK_SIZE
 from rag_pipeline.extraction import extract_pdf
 
 logger = logging.getLogger(__name__)
@@ -109,35 +109,53 @@ def _to_document_chunk(chunk: TextChunk, doc_id: str, filename: str) -> Document
     )
 
 
-def prepare_document(pdf_path: Path, settings: Settings | None = None) -> PreparedDocument:
+def validate_chunk_values(chunk_size: int, chunk_overlap: int) -> None:
+    """Apply the Settings rules: ``chunk_size >= MIN_CHUNK_SIZE``, ``0 <= overlap < size``.
+
+    Raises:
+        ValueError: a value is not an int (bool rejected) or breaks a rule.
+    """
+    for name, value in (("chunk_size", chunk_size), ("chunk_overlap", chunk_overlap)):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"{name} must be an int, got {value!r}")
+    if chunk_size < MIN_CHUNK_SIZE:
+        raise ValueError(f"chunk_size must be >= {MIN_CHUNK_SIZE} characters, got {chunk_size}")
+    if not 0 <= chunk_overlap < chunk_size:
+        raise ValueError(
+            f"chunk_overlap must be >= 0 and smaller than chunk_size ({chunk_size}), "
+            f"got {chunk_overlap}"
+        )
+
+
+def prepare_document(pdf_path: Path, *, chunk_size: int, chunk_overlap: int) -> PreparedDocument:
     """Extract, clean and chunk one PDF and attach chunk metadata.
 
-    Uses ``settings.chunk_size`` and ``settings.chunk_overlap``; when
-    ``settings`` is ``None``, :func:`rag_pipeline.config.get_settings` is used.
+    ``chunk_size`` / ``chunk_overlap`` (characters) are checked with
+    :func:`validate_chunk_values` (the same rules as ``Settings``) before the
+    PDF is read.
 
     A document that needs OCR is returned normally with ``needs_ocr=True``
-    and no chunks. Deterministic for the same file bytes, name and settings.
-    No files are moved or written. Logs one INFO summary line with a
+    and no chunks. Deterministic for the same file bytes, name and chunk
+    values. No files are moved or written. Logs one INFO summary line with a
     shortened ``doc_id``; neither text nor filename is logged here.
 
     Raises:
+        ValueError: invalid chunk values (the PDF is not read).
         PdfExtractionError: unchanged from :func:`extract_pdf` (unreadable,
             invalid, password-protected or empty PDF).
     """
-    active = settings if settings is not None else get_settings()
+    validate_chunk_values(chunk_size, chunk_overlap)
     extracted = extract_pdf(pdf_path)
     header_footer = remove_repeated_headers_footers(clean_pages(extracted.pages))
-    page_chunks = chunk_pages(
-        header_footer.pages, active.chunk_size, active.chunk_overlap
-    )
+    page_chunks = chunk_pages(header_footer.pages, chunk_size, chunk_overlap)
     prepared = PreparedDocument(
         doc_id=extracted.doc_id,
         filename=extracted.filename,
         page_count=extracted.page_count,
         needs_ocr=extracted.needs_ocr,
         pages_without_text=extracted.pages_without_text,
-        chunk_size=active.chunk_size,
-        chunk_overlap=active.chunk_overlap,
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
         chunks=tuple(
             _to_document_chunk(chunk, extracted.doc_id, extracted.filename)
             for chunk in page_chunks

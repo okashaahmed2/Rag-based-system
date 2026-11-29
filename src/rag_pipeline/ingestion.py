@@ -38,7 +38,7 @@ from rag_pipeline.embeddings import (
     model_dimension,
 )
 from rag_pipeline.extraction import PdfExtractionError, compute_file_doc_id
-from rag_pipeline.preparation import LOG_DOC_ID_CHARS, prepare_document
+from rag_pipeline.preparation import LOG_DOC_ID_CHARS, prepare_document, validate_chunk_values
 from rag_pipeline.status_db import (
     DocumentRecord,
     DocumentStatus,
@@ -101,11 +101,7 @@ class IngestContext:
             raise ValueError("embedding_model_name must not be empty")
         if self.embedding_batch_size < 1:
             raise ValueError(f"embedding_batch_size must be >= 1, got {self.embedding_batch_size}")
-        if self.chunk_size < 1 or not 0 <= self.chunk_overlap < self.chunk_size:
-            raise ValueError(
-                f"need chunk_size >= 1 and 0 <= chunk_overlap < chunk_size, got "
-                f"{self.chunk_size}/{self.chunk_overlap}"
-            )
+        validate_chunk_values(self.chunk_size, self.chunk_overlap)
         if self.max_ingest_attempts < 1:
             raise ValueError(f"max_ingest_attempts must be >= 1, got {self.max_ingest_attempts}")
 
@@ -206,21 +202,11 @@ def _skip_reason(record: DocumentRecord, max_attempts: int) -> str | None:
     return None
 
 
-def _preparation_settings(context: IngestContext) -> Settings:
-    """A Settings object carrying only the chunk values ``prepare_document`` reads.
-
-    ``model_construct`` skips environment/.env loading and validation; the
-    values were validated by :class:`IngestContext` (and by Settings when the
-    context was built from settings).
-    """
-    return Settings.model_construct(
-        chunk_size=context.chunk_size, chunk_overlap=context.chunk_overlap
-    )
-
-
 def _process(path: Path, doc_id: str, context: IngestContext) -> tuple[IngestOutcome, int]:
     """prepare -> (needs_ocr | embed -> replace) -> final status; return outcome."""
-    prepared = prepare_document(path, _preparation_settings(context))
+    prepared = prepare_document(
+        path, chunk_size=context.chunk_size, chunk_overlap=context.chunk_overlap
+    )
     if prepared.doc_id != doc_id:
         raise IngestionError(
             f"file changed during processing (doc_id {doc_id[:LOG_DOC_ID_CHARS]} at "

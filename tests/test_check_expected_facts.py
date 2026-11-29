@@ -183,12 +183,9 @@ def test_unreadable_pdf_exits_2(tmp_path: Path, capsys: pytest.CaptureFixture[st
 
 def test_cleaning_matches_ingestion(tmp_path: Path, corpus: Path) -> None:
     from rag_pipeline.preparation import prepare_document
-    from rag_pipeline.config import Settings
 
     pages = check.cleaned_pages(corpus / "notes.pdf")
-    prepared = prepare_document(
-        corpus / "notes.pdf", Settings(_env_file=None, chunk_size=600, chunk_overlap=120)
-    )
+    prepared = prepare_document(corpus / "notes.pdf", chunk_size=600, chunk_overlap=120)
 
     for chunk in prepared.chunks:
         assert chunk.text in pages[chunk.page_number]

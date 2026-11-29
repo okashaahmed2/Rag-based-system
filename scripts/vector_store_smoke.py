@@ -84,7 +84,9 @@ def main() -> int:
     submitted = 0
     for pdf in pdfs:
         try:
-            prepared = prepare_document(pdf, settings)
+            prepared = prepare_document(
+                pdf, chunk_size=settings.chunk_size, chunk_overlap=settings.chunk_overlap
+            )
         except PdfExtractionError as exc:
             logger.info("SKIPPED %-45s %s", pdf.name, exc)
             continue

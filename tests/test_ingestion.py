@@ -168,8 +168,9 @@ def pdfs(tmp_path: Path) -> dict[str, Path]:
 
 
 def expected_chunks(path: Path) -> int:
-    settings = Settings.model_construct(chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)
-    return len(prepare_document(path, settings).chunks)
+    return len(
+        prepare_document(path, chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP).chunks
+    )
 
 
 def stored_ids(collection: Collection, doc_id: str) -> list[str]:
@@ -479,6 +480,23 @@ def test_embedding_failure_keeps_existing_chunks(
     assert sorted(after["documents"]) == sorted(before["documents"])
 
 
+def test_prepare_document_gets_the_context_chunk_values(
+    context: IngestContext, pdfs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = ingestion.prepare_document
+    seen: list[dict[str, Any]] = []
+
+    def spy(path: Path, **kwargs: Any) -> Any:
+        seen.append(kwargs)
+        return original(path, **kwargs)
+
+    monkeypatch.setattr(ingestion, "prepare_document", spy)
+
+    assert ingest_document(pdfs["text"], context).outcome is IngestOutcome.DONE
+    assert seen == [{"chunk_size": CHUNK_SIZE, "chunk_overlap": CHUNK_OVERLAP}]
+    assert not hasattr(ingestion, "_preparation_settings")
+
+
 def test_doc_id_mismatch_fails(
     context: IngestContext, pdfs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -611,7 +629,9 @@ def test_no_file_is_moved_or_changed(context: IngestContext, pdfs: dict[str, Pat
         {"embedding_model_name": " "},
         {"embedding_batch_size": 0},
         {"chunk_size": 0},
+        {"chunk_size": 99},
         {"chunk_overlap": CHUNK_SIZE},
+        {"chunk_overlap": -1},
         {"max_ingest_attempts": 0},
     ],
 )
