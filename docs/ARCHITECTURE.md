@@ -431,7 +431,8 @@ Manual run ------------+--> Start scan (POST /ingest/scan)
   PDFs into data/staging/<YYYYMMDD-HHMMSS>/inbox; serve starts the same app
   with RAG_* overrides pointing every store and folder into that run (safety
   check refuses live paths, exit 2). Workflows are built and tested on staging
-  first.
+  first. serve binds 127.0.0.1:8000 by default; `serve --port 8001` (plain
+  integer 1024-65535, else exit 2) runs staging next to a live API on 8000.
 - Go-live (2026-11-28): live API on data/inbox, data/chroma, data/status.db;
   workflow published; n8n started from %USERPROFILE% (its bin loads a .env from
   the cwd). The imported settings.timezone was not applied; Asia/Karachi is set

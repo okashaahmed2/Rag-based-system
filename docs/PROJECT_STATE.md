@@ -897,7 +897,9 @@
   tests/test_inbox_one_file.py, tests/test_status_db_jobs.py
 - scripts/run_api_staging.py: prepare (timestamped data/staging/<run>/, copy2,
   never overwrite/delete) and serve (RAG_* overrides, safety exit 2,
-  --print-only); tests/test_run_api_staging.py
+  --print-only, --port: plain integer 1024-65535, default 8000, host always
+  127.0.0.1, anything else exit 2 before any other step; --print-only shows
+  "Listening on: http://127.0.0.1:<port>"); tests/test_run_api_staging.py
 - n8n/workflows/rag_ingest_scheduled.json: workflow "RAG ingest (scheduled)";
   n8n/README.md (import, rules, daily run commands); tests/test_n8n_workflow.py
 - n8n/reference/: local UI exports only (git-ignored)

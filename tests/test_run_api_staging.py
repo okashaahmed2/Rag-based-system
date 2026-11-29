@@ -378,6 +378,82 @@ def test_uvicorn_argv_is_correct() -> None:
     ]
 
 
+def test_uvicorn_argv_with_a_port() -> None:
+    argv = staging.build_uvicorn_argv("py", 8001)
+
+    assert argv[-4:] == ["--host", "127.0.0.1", "--port", "8001"]
+
+
+@pytest.mark.parametrize("text", ["1024", "8000", "8001", "65535", "01024"])
+def test_parse_port_accepts_plain_integers_in_range(text: str) -> None:
+    assert staging.parse_port(text) == int(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["0", "80", "1023", "65536", "99999", "-8001", "+8001", " 8001", "8001 ", "8001.0",
+     "0x1f41", "8e3", "", "abc", "８００１", "123456"],
+)
+def test_parse_port_refuses_anything_else(text: str) -> None:
+    with pytest.raises(staging.StagingError, match="--port"):
+        staging.parse_port(text)
+
+
+def test_serve_with_port_passes_it_to_uvicorn(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    make_runs(project, RUN)
+    runner = FakeRunner()
+
+    assert run_main(project, "serve", "--port", "8001", runner=runner, base_env={}) == 0
+
+    argv, env, _ = runner.calls[0]
+    assert argv == staging.build_uvicorn_argv(sys.executable, 8001)
+    assert "--host" in argv and argv[argv.index("--host") + 1] == "127.0.0.1"
+    assert env == staging.build_overrides(project / "data" / "staging" / RUN)  # paths unchanged
+    assert "Listening on: http://127.0.0.1:8001" in capsys.readouterr().out
+
+
+def test_serve_default_port_is_8000(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    make_runs(project, RUN)
+
+    assert run_main(project, "serve", "--print-only", runner=FakeRunner()) == 0
+    out = capsys.readouterr().out
+    assert "Listening on: http://127.0.0.1:8000" in out
+    assert "--port 8000" in out
+
+
+def test_print_only_shows_the_chosen_port(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    make_runs(project, RUN)
+    runner = FakeRunner()
+
+    assert run_main(project, "serve", "--print-only", "--port", "8001", runner=runner) == 0
+    out = capsys.readouterr().out
+    assert runner.calls == []
+    assert "Listening on: http://127.0.0.1:8001" in out
+    assert "--port 8001" in out
+
+
+@pytest.mark.parametrize("bad", ["80", "70000", "abc", "-1", "8001x"])
+def test_invalid_port_exits_2_before_anything_else(
+    project: Path, capsys: pytest.CaptureFixture[str], bad: str
+) -> None:
+    make_runs(project, RUN)
+    runner = FakeRunner()
+    before = tree(project)
+
+    assert run_main(project, "serve", "--port", bad, runner=runner) == 2
+    assert runner.calls == []
+    assert "REFUSED: --port" in capsys.readouterr().err
+    assert tree(project) == before
+
+
+def test_invalid_port_is_refused_even_without_a_run(project: Path) -> None:
+    assert run_main(project, "serve", "--port", "1") == 2
+
+
 def test_serve_passes_argv_cwd_and_returns_runner_exit_code(project: Path) -> None:
     make_runs(project, RUN)
     runner = FakeRunner(code=3)

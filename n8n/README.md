@@ -58,6 +58,10 @@ Manual run ------------+          |
 .venv\Scripts\python.exe scripts\run_api_staging.py prepare
 .venv\Scripts\python.exe scripts\run_api_staging.py serve
 
+# OR staging NEXT TO a running live API: another port (1024-65535, host stays
+# 127.0.0.1). The n8n workflow keeps calling 8000 (the live API).
+.venv\Scripts\python.exe scripts\run_api_staging.py serve --port 8001
+
 # n8n, started from the user profile folder
 cd $env:USERPROFILE; n8n
 ```

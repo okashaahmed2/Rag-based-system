@@ -13,7 +13,10 @@ While n8n workflows are being built, the API must never write the live data
   newest timestamp-named run), refuses to start if any path is outside that run
   or inside a live default path, prints the overrides and starts
   ``python -m uvicorn rag_pipeline.api.app:create_app --factory`` on
-  127.0.0.1:8000. ``--print-only`` prints and exits without starting anything.
+  127.0.0.1:8000, or on 127.0.0.1:<port> with ``--port`` (a plain integer
+  1024-65535; anything else is refused with exit 2), e.g. next to a live API
+  on 8000. ``--print-only`` prints (including the port) and exits without
+  starting anything.
 
 Nothing is ever deleted or overwritten by this script.
 
@@ -23,9 +26,10 @@ Usage (PowerShell, from the project root)::
     .venv\\Scripts\\python.exe scripts\\run_api_staging.py serve --print-only
     .venv\\Scripts\\python.exe scripts\\run_api_staging.py serve
     .venv\\Scripts\\python.exe scripts\\run_api_staging.py serve --run 20261127-180000
+    .venv\\Scripts\\python.exe scripts\\run_api_staging.py serve --port 8001
 
 Exit codes: 0 ok, 1 usage/state error (no run, run exists, inbox missing),
-2 safety check refused, otherwise the exit code of uvicorn.
+2 safety check refused or invalid --port, otherwise the exit code of uvicorn.
 """
 
 from __future__ import annotations
@@ -56,6 +60,10 @@ RUN_SUBFOLDERS: tuple[str, ...] = ("inbox", "processed", "failed", "needs_ocr")
 #: Host and port the staging server binds to (this machine only).
 STAGING_HOST = "127.0.0.1"
 STAGING_PORT = 8000
+#: Ports accepted by ``serve --port`` (no privileged ports).
+MIN_STAGING_PORT = 1024
+MAX_STAGING_PORT = 65535
+_PORT_DIGITS = re.compile(r"^[0-9]{1,5}$")
 #: Settings field -> path inside the run folder (env name = "RAG_" + field upper-case).
 PATH_OVERRIDES: tuple[tuple[str, str], ...] = (
     ("inbox_dir", "inbox"),
@@ -207,7 +215,24 @@ def build_child_env(base: Mapping[str, str], overrides: Mapping[str, str]) -> di
     return env
 
 
-def build_uvicorn_argv(python: str) -> list[str]:
+def parse_port(value: str) -> int:
+    """The ``--port`` value as an int; only plain digits in 1024-65535.
+
+    Raises:
+        StagingError: anything but 1-5 ASCII digits (signs, spaces, hex,
+            decimals), or a number outside the range.
+    """
+    if not isinstance(value, str) or _PORT_DIGITS.fullmatch(value) is None:
+        raise StagingError("--port must be a plain integer between 1024 and 65535")
+    port = int(value)
+    if not MIN_STAGING_PORT <= port <= MAX_STAGING_PORT:
+        raise StagingError(
+            f"--port must be between {MIN_STAGING_PORT} and {MAX_STAGING_PORT}, got {port}"
+        )
+    return port
+
+
+def build_uvicorn_argv(python: str, port: int = STAGING_PORT) -> list[str]:
     """Return the uvicorn command line for the app factory on the staging host/port."""
     return [
         python,
@@ -218,7 +243,7 @@ def build_uvicorn_argv(python: str) -> list[str]:
         "--host",
         STAGING_HOST,
         "--port",
-        str(STAGING_PORT),
+        str(port),
     ]
 
 
@@ -261,7 +286,14 @@ def _cmd_serve(
     print_only: bool,
     runner: Runner,
     base_env: Mapping[str, str],
+    port_text: str | None = None,
 ) -> int:
+    try:
+        port = STAGING_PORT if port_text is None else parse_port(port_text)
+    except StagingError as exc:
+        logger.error("Refused: %s", exc)
+        sys.stderr.write(f"REFUSED: {exc}\n")
+        return EXIT_UNSAFE
     try:
         run_dir = select_run(project_root, run_name)
     except (StagingError, OSError) as exc:
@@ -274,12 +306,13 @@ def _cmd_serve(
             logger.error("Safety check failed: %s", problem)
             sys.stderr.write(f"REFUSED: {problem}\n")
         return EXIT_UNSAFE
-    argv = build_uvicorn_argv(sys.executable)
+    argv = build_uvicorn_argv(sys.executable, port)
     _write("=" * 60)
     _write(f"STAGING RUN: {run_dir.name}")
     _write("=" * 60)
     for name, value in overrides.items():
         _write(f"{name}={value}")
+    _write(f"Listening on: http://{STAGING_HOST}:{port}")
     _write("Command: " + " ".join(argv))
     if print_only:
         _write("--print-only: server not started")
@@ -296,6 +329,12 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--run", default=None, help="run folder name (default: newest)")
     serve.add_argument(
         "--print-only", action="store_true", help="print the overrides, start nothing"
+    )
+    serve.add_argument(
+        "--port",
+        default=None,
+        help=f"port on {STAGING_HOST} (default {STAGING_PORT}; {MIN_STAGING_PORT}-"
+        f"{MAX_STAGING_PORT}), e.g. 8001 next to a live API",
     )
     return parser
 
@@ -320,6 +359,7 @@ def main(
         args.print_only,
         runner,
         base_env if base_env is not None else os.environ,
+        args.port,
     )
 
 
