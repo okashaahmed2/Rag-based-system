@@ -101,7 +101,8 @@ def test_ui_index_is_html(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["/ui/app.js", "/ui/js/api.js", "/ui/config.js", "/ui/tests/api.test.mjs"]
+    "path",
+    ["/ui/app.js", "/ui/js/api.js", "/ui/js/admin.js", "/ui/config.js", "/ui/tests/api.test.mjs"],
 )
 def test_scripts_are_text_javascript(client: TestClient, path: str) -> None:
     response = client.get(path)
@@ -331,6 +332,8 @@ FORBIDDEN = {
     "localStorage": re.compile(r"localStorage"),
     "sessionStorage": re.compile(r"sessionStorage"),
     "document.cookie": re.compile(r"document\s*\.\s*cookie"),
+    # Step B2: nothing (and so never the admin password) goes to the console.
+    "console": re.compile(r"\bconsole\s*\."),
 }
 
 
@@ -363,6 +366,7 @@ def test_the_scan_catches_every_forbidden_api(tmp_path: Path) -> None:
         "localStorage": "localStorage.setItem('k', v);",
         "sessionStorage": "window.sessionStorage.getItem('k');",
         "document.cookie": "document.cookie = 'a=b';",
+        "console": "console.log(secret);",
     }
     for index, (name, line) in enumerate(samples.items()):
         (tmp_path / f"f{index}.js").write_text(line, encoding="utf-8")
@@ -375,7 +379,7 @@ def test_the_scan_catches_every_forbidden_api(tmp_path: Path) -> None:
 
 
 def test_web_folder_has_the_expected_files() -> None:
-    for name in ("index.html", "styles.css", "app.js", "config.js", "js/api.js"):
+    for name in ("index.html", "styles.css", "app.js", "config.js", "js/api.js", "js/admin.js"):
         assert (WEB_DIR / name).is_file(), name
 
 
@@ -507,8 +511,101 @@ def test_index_has_the_b1_controls() -> None:
     assert "Voice uses your browser's speech service." in text
 
 
+#: A password-like literal: a quoted value assigned to something named *password*/*secret*,
+#: or a hash / header value written into the source.
+PASSWORD_LITERALS = [
+    re.compile(r"(?i)(password|passwd|secret|pwd)\w*\s*[:=]\s*['\"`][^'\"`\s]{3,}['\"`]"),
+    re.compile(r"scrypt\$"),
+    re.compile(r"(?i)['\"]X-Admin-Password['\"]\s*:\s*['\"`]"),
+]
+
+
+def test_no_password_like_literal_in_web() -> None:
+    files = [p for p in WEB_DIR.rglob("*") if p.is_file()]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for pattern in PASSWORD_LITERALS:
+            assert pattern.search(text) is None, (path.name, pattern.pattern)
+
+
+def test_password_scan_catches_samples() -> None:
+    samples = [
+        "const adminPassword = 'hunter22';",
+        'let secretKey = "abcdef";',
+        "pwd: `letmein`",
+        "RAG_ADMIN_PASSWORD_HASH=scrypt$16384$8$1$x$y",
+        'headers: { "X-Admin-Password": "letmein" }',
+    ]
+    for sample in samples:
+        assert any(p.search(sample) for p in PASSWORD_LITERALS), sample
+    assert not any(p.search('headers: { "X-Admin-Password": password }') for p in PASSWORD_LITERALS)
+
+
+def test_password_only_in_a_module_variable() -> None:
+    """app.js never writes the password into the DOM, the URL or a message."""
+    text = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert text.count('"X-Admin-Password": password') == 1  # the one request helper
+    assert re.search(r"setAttribute\([^)]*[Pp]assword", text) is None
+    assert re.search(r"dataset", text) is None
+    assert re.search(r"(textContent|value)\s*=\s*[^;]*\b(adminPassword|candidate)\b", text) is None
+    assert re.search(r"location|history\.|URLSearchParams", text.replace("window.location.href", "")) is None
+    assert 'adminPasswordInput.value = ""' in text  # cleared after every attempt
+
+
+def test_index_has_the_admin_controls_hidden_by_default() -> None:
+    text = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+
+    for element_id in ("admin-remote-note", "admin-unlock", "admin-panel", "admin-error",
+                       "documents-empty", "documents-list"):
+        assert re.search(rf'id="{element_id}"[^>]*\shidden', text), element_id
+    assert re.search(r'<input id="admin-password" type="password" autocomplete="off"', text)
+    assert re.search(r'<input id="upload-file" type="file" accept="\.pdf', text)
+    assert re.search(r'<button id="upload-button"[^>]*\sdisabled', text)
+    assert "multiple" not in re.search(r"<input id=\"upload-file\"[^>]*>", text).group(0)
+
+
+def _css_rule(selector: str) -> str:
+    """Declarations of the first rule whose selector list is exactly ``selector``."""
+    match = re.search(
+        r"(?:^|\}|\*/)\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", CSS, re.MULTILINE
+    )
+    assert match is not None, selector
+    return match.group(1)
+
+
+def test_documents_are_a_list_not_a_layout_table() -> None:
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    app = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "<table" not in html and "<td" not in html
+    assert re.search(r'<ul id="documents-list" class="doc-list"[^>]*aria-labelledby="documents-title"', html)
+    assert 'createElement("li")' in app
+    assert "createElement(\"td\")" not in app and "createElement(\"tr\")" not in app
+
+
+def test_admin_card_cannot_overflow() -> None:
+    """Grid/flex children shrink below their content width; admin rows wrap."""
+    assert "min-width: 0" in _css_rule(".layout > *")
+    assert re.search(r"\.admin-card,\s*\.admin-card \*\s*\{[^}]*min-width: 0;[^}]*max-width: 100%", CSS)
+    admin_bar = _css_rule(".admin-bar")
+    assert "flex-wrap: wrap" in admin_bar
+    assert "flex-wrap: wrap" in _css_rule(".inline-row")
+    assert "flex-wrap: wrap" in _css_rule("#upload-form")
+    for selector in (".doc-item", ".doc-head", ".doc-name"):
+        assert "min-width: 0" in _css_rule(selector), selector
+
+
+def test_filenames_wrap_only_at_natural_breaks() -> None:
+    assert "overflow-wrap: break-word" in _css_rule(".doc-name")
+    assert "overflow-wrap: break-word" in _css_rule(".doc-error")
+    admin_css = CSS[CSS.index("/* --- admin panel (Step B2)"):CSS.index("/* --- footer")]
+    assert "anywhere" not in admin_css
+    assert "flex-shrink: 0" in _css_rule(".doc-head .badge")
+
+
 def test_js_imports_are_relative() -> None:
     pattern = re.compile(r"""^\s*import\s[^;]*?from\s+["']([^"']+)["']""", re.MULTILINE)
-    for path in (WEB_DIR / "app.js", WEB_DIR / "js" / "api.js"):
+    for path in (WEB_DIR / "app.js", WEB_DIR / "js" / "api.js", WEB_DIR / "js" / "admin.js"):
         for spec in pattern.findall(path.read_text(encoding="utf-8")):
             assert spec.startswith("./") or spec.startswith("../"), (path.name, spec)

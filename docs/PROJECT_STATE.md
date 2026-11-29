@@ -107,6 +107,11 @@
   attempts are CLOSED for llama3.2:3b
 - Phase 13 small-talk handler (option A, rule-based, no LLM): COMPLETE
   (2026-11-29); live API restart needed to load it
+- Staging launcher serve --port (commit 280fd5c): COMPLETE (2026-11-30)
+- Phase 13 Step B2 (admin panel, localhost only): IMPLEMENTED (2026-11-30);
+  user browser check on staging passed functionally, two layout bugs found
+  and fixed; browser re-check of the layout fix pending. Step B is complete
+  when that re-check passes
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -724,6 +729,36 @@
   taken with the current lists; non-str input to strip_leading_greeting
   untested); api/app.py 100%
 - 2170 pytest tests passing; 50 node tests passing
+- Phase 13 Step B2 browser check by the user (2026-11-30, staging on 8000,
+  live API stopped by the user): unlock, upload Neural_Networks_Guide.pdf ->
+  done, 36 chunks, table refresh and a query all worked. Two layout bugs in
+  the screenshot: (1) the 6-column documents table was too wide for the
+  right column (file names broke every 3 characters, an empty ERROR column
+  took space); (2) admin content (LOCK, UPLOAD, REFRESH, the table) ran past
+  the card's right border. Fixed: the table became a stacked list (<ul>, one
+  <li> per document: name + badge, "N chunks · N attempts · date time",
+  error line only when present; names use overflow-wrap: break-word, never
+  anywhere) and min-width: 0 on the grid children (.layout > *) and on
+  everything inside the admin card (+ max-width: 100%), admin rows wrap
+  (flex-wrap). pytest checks these CSS rules; the visual result in a browser
+  is not re-checked yet
+- Phase 13 Step B2 staging on 127.0.0.1:8001 next to the running live API
+  (run 20261130-015712, throwaway password + scrypt hash only in memory and
+  in the staging child's environment, never in a file): ready after 9.9 s;
+  /ui/js/admin.js 200 text/javascript; /ui/ holds the documents list;
+  /documents without header 401 "Invalid admin password", with header 200
+  (0 documents); POST /upload of an in-memory copy of Lecture07 -> 202 with a
+  job_id -> /status succeeded after 2 polls (3.0 s), file outcome done ->
+  /documents: Lecture07_DecisionTrees.pdf done, 17 chunks, 1 attempt;
+  password and hash found 0 times in the staging console and in app.log.
+  Stop: CTRL_BREAK_EVENT to the launcher's process group: uvicorn shut down
+  cleanly ("Shutting down", "API stopped: HTTP client closed", "Application
+  shutdown complete", "Finished server process"); the launcher itself exited
+  with 0xC000013A (STATUS_CONTROL_C_EXIT). Per-file live fingerprint: only
+  logs/app.log changed (shared staging/live log); every data file identical
+- node: 74 tests (24 admin helper tests incl. documentMetaText); pytest:
+  2209 passing; coverage unchanged (lines 98.28%, branches 96.04%; no Python
+  change in Step B2)
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -797,6 +832,10 @@
   API), mobile browsers, prefers-reduced-motion; the live API still served
   .js as application/javascript until it is restarted (MIME fix is applied
   in create_app)
+- Phase 13 Step B2 layout fix (stacked documents list, no overflow past the
+  card) in a real browser: re-check by the user pending; Lock / session
+  lock after a server restart and the 10-minute poll limit not tried in a
+  browser
 - CSP meta tag in index.html (connect-src 'self' https://*.trycloudflare.com)
   not checked in a browser
 - Clean shutdown of the Step A staging run (stopped by killing the task)
@@ -977,6 +1016,7 @@
   appendTranscript, splitAnswerWithMarkers), config.js (DEFAULT_API_BASE =
   null only), tests/api.test.mjs + tests/interaction.test.mjs (node --test)
 - tests/test_api_web.py
+- web/js/admin.js (admin panel helpers, no DOM), web/tests/admin.test.mjs
 - src/rag_pipeline/smalltalk.py: normalize, classify_smalltalk,
   strip_leading_greeting, PHRASES, FILLER_WORDS, REPLIES, PRIORITY,
   MAX_SMALLTALK_CHARS, COLLISIONS; src/rag_pipeline/api/app.py also holds
@@ -1309,6 +1349,32 @@
   numbers on the same file + page share one number; S numbers that are not
   among the citations are dropped (spacing repaired); repeated markers with
   nothing between collapse; spaces before a marker are removed
+- Admin panel (Phase 13 Step B2, web/ only, no backend change): the right
+  card shows controls only when resolveApiBase(...) === "" (page on
+  127.0.0.1 / localhost), otherwise "Admin works only on the computer
+  running the backend." (no security relies on this; the backend checks
+  X-Admin-Password). Unlock = GET /documents with the header; the password
+  lives ONLY in one module variable (never storage, cookies, URL, console,
+  DOM attribute or message; pytest scans web/ for storage APIs, console,
+  password-like literals and DOM/URL writes of the password); the input is
+  cleared after every attempt; Lock, or any 401 after unlocking ("Admin
+  session ended. Unlock again."), clears it and hides the panel. Errors are
+  fixed texts by status and context (401 unlock "Wrong password", 429 "Too
+  many attempts. Try again in 15 minutes.", 503 "Admin access is not
+  configured on the server.", upload 409 / 413 / 422, status 404, network,
+  timeout); raw bodies are never shown. Documents: stacked list (name +
+  status badge; "N chunks · N attempts · local date time"; error line only
+  when present), badges in ink only (done filled, needs_ocr dashed, failed
+  2px + "!", processing/pending dotted graphite), friendly empty state,
+  Refresh. Upload: one .pdf, FormData field "file", Upload disabled while
+  uploading and polling; 202 with job_id -> GET /status every 1.5 s, give up
+  after 10 min; the file's outcome comes from summary.files and the chunk
+  count from the refreshed /documents (the summary has none); 202 with
+  job_id null -> the server note. Timeouts: 30 s per request, 120 s for the
+  upload. Pure helpers in web/js/admin.js (statusLabel, adminErrorMessage,
+  locksPanel, uploadResultView, isJobFinished, fileOutcomeFromSummary,
+  outcomeText, formatTimestamp, documentsView, documentMetaText,
+  chunksForFile)
 - Small-talk gate (Phase 13, option A: rule-based, NO LLM): POST /query
   first calls smalltalk.classify_smalltalk(question), before any retrieval
   (also before the "no done documents" path). A message that is only small
@@ -1818,12 +1884,10 @@ Windows 11, PowerShell 5.1
 - Phase 14 adds: UI screenshots and a short demo in the README.
 
 ## Next precise task
-User: restart the live API (the MIME fix and the small-talk gate need a
-restart), open
-http://127.0.0.1:8000/ui/ in Chrome/Edge (voice) and Firefox (mic hidden),
-check Step B1, then push. The answer language rule is closed (FAIL, prompt
-unchanged); the regression baseline stays 20261129-172816. Next step (only
-when the user starts it): Phase 13 Step B2, admin panel on the right side
-(upload, document list, job progress; localhost only). Steps C (tunnel,
-CORS, rate limit, CSRF) and D (Vercel) follow.
+User: re-check the Step B2 layout fix in a browser on staging port 8001
+(next to the live API), then push. Step B is complete when that check
+passes. The answer language rule is closed (FAIL, prompt unchanged); the
+regression baseline stays 20261129-172816. Next step (only when the user
+starts it): Phase 13 Step C (tunnel, CORS, rate limit, CSRF), then Step D
+(Vercel).
 Phase 9 open items stay open.

@@ -310,6 +310,145 @@ a:focus-visible {
 .notice .label { margin-bottom: 4px; color: var(--ink); }
 .notice-text { margin: 0; color: var(--ink); }
 
+/* --- admin panel (Step B2) ------------------------------------------------- */
+
+/* Nothing in the admin card may be wider than the card: grid and flex children
+   default to min-width: auto (their content width), which pushed buttons and
+   the document list past the card's right border. */
+.layout > * { min-width: 0; }
+.admin-card,
+.admin-card * { min-width: 0; max-width: 100%; }
+
+.admin-card .notice { margin-top: 20px; }
+
+.field-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 0.82rem;
+  color: var(--graphite);
+}
+
+.inline-row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+.inline-row .text-input { flex: 1 1 160px; min-width: 0; }
+
+.text-input {
+  padding: 10px 12px;
+  border: 1px solid var(--mist);
+  border-radius: var(--radius);
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+}
+.text-input:focus { outline: 2px solid var(--ink); outline-offset: 2px; border-color: var(--ink); }
+
+.button-secondary {
+  padding: 8px 16px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background var(--ease), color var(--ease);
+}
+.button-secondary:hover:not(:disabled) { background: var(--ink); color: var(--white); }
+.button-secondary:disabled { border-color: var(--stone); color: var(--graphite); cursor: not-allowed; }
+
+.admin-panel { display: grid; gap: 24px; }
+
+.admin-bar {
+  display: flex;
+  flex-wrap: wrap; /* the button moves below the text when the card is narrow */
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.admin-bar > p { flex: 1 1 12rem; }
+.admin-bar .label { margin: 0; }
+
+.admin-section { padding-top: 20px; border-top: 1px solid var(--mist); }
+.admin-section > .label { margin-bottom: 12px; }
+
+#upload-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+.file-input { flex: 1 1 180px; min-width: 0; font: inherit; font-size: 0.85rem; color: var(--ink); }
+.file-input:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.file-input::file-selector-button {
+  margin-right: 10px;
+  padding: 8px 14px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.upload-status { margin-top: 12px; color: var(--ink); overflow-wrap: break-word; }
+.upload-status:empty { display: none; }
+
+/* Documents: a stacked list (a 6-column table did not fit the narrow column). */
+.doc-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--mist);
+}
+.doc-item {
+  min-width: 0;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--mist);
+}
+.doc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.doc-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: break-word; /* natural breaks only; never every few characters */
+}
+.doc-head .badge { flex-shrink: 0; }
+.doc-meta {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--graphite);
+  font-variant-numeric: tabular-nums;
+}
+.doc-error {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--white);
+}
+.badge.status-done { background: var(--ink); color: var(--white); }
+.badge.status-needs_ocr { border-style: dashed; }
+.badge.status-failed { border-width: 2px; }
+.badge.status-failed::before { content: "! "; }
+.badge.status-processing,
+.badge.status-pending { border-style: dotted; color: var(--graphite); border-color: var(--graphite); }
+
 /* --- footer ---------------------------------------------------------------- */
 
 .colophon {

@@ -82,8 +82,50 @@
     <aside class="card admin-card" aria-labelledby="admin-title">
       <p class="label">Admin</p>
       <h2 id="admin-title">Admin (local only)</h2>
-      <p class="muted">Uploading PDFs and the document list will appear here.
-        They only work on this computer.</p>
+      <p id="admin-remote-note" class="muted" hidden></p>
+
+      <form id="admin-unlock" class="admin-unlock" novalidate hidden>
+        <label for="admin-password" class="field-label">Admin password</label>
+        <div class="inline-row">
+          <input id="admin-password" type="password" autocomplete="off" spellcheck="false"
+                 class="text-input">
+          <button id="admin-unlock-button" type="submit" class="button-primary">Unlock</button>
+        </div>
+      </form>
+
+      <div id="admin-panel" class="admin-panel" hidden>
+        <div class="admin-bar">
+          <p class="hint">Unlocked for this page only. Lock when you are done.</p>
+          <button id="admin-lock" type="button" class="button-secondary">Lock</button>
+        </div>
+
+        <section class="admin-section" aria-labelledby="upload-title">
+          <p id="upload-title" class="label">Upload a PDF</p>
+          <form id="upload-form" novalidate>
+            <label for="upload-file" class="visually-hidden">PDF file</label>
+            <input id="upload-file" type="file" accept=".pdf,application/pdf" class="file-input">
+            <button id="upload-button" type="submit" class="button-primary" disabled>Upload</button>
+          </form>
+          <p id="upload-status" class="hint upload-status" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="admin-section" aria-labelledby="documents-title">
+          <div class="admin-bar">
+            <p id="documents-title" class="label">Documents</p>
+            <button id="documents-refresh" type="button" class="button-secondary">Refresh</button>
+          </div>
+          <p id="documents-empty" class="muted" hidden>No documents yet. Upload a PDF to start.</p>
+          <ul id="documents-list" class="doc-list" aria-labelledby="documents-title" hidden></ul>
+        </section>
+      </div>
+
+      <div id="admin-error" class="notice" role="alert" hidden>
+        <span class="notice-icon" aria-hidden="true">!</span>
+        <div>
+          <p class="label">Admin</p>
+          <p id="admin-error-text" class="notice-text"></p>
+        </div>
+      </div>
     </aside>
   </main>
 

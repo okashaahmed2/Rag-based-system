@@ -17,6 +17,24 @@ import {
   speechErrorMessage,
   viewForAnswer,
 } from "./js/api.js";
+import {
+  POLL_GAVE_UP_MESSAGE,
+  POLL_INTERVAL_MS,
+  POLL_LIMIT_MS,
+  REMOTE_NOTE,
+  REQUEST_TIMEOUT_MS as ADMIN_TIMEOUT_MS,
+  SESSION_ENDED_MESSAGE,
+  UPLOAD_TIMEOUT_MS,
+  adminErrorMessage,
+  chunksForFile,
+  documentMetaText,
+  documentsView,
+  fileOutcomeFromSummary,
+  isJobFinished,
+  locksPanel,
+  outcomeText,
+  uploadResultView,
+} from "./js/admin.js";
 
 const apiBase = resolveApiBase(window.location.href, DEFAULT_API_BASE);
 
@@ -242,6 +260,275 @@ if (Recognition !== null) {
       startListening();
     }
   });
+}
+
+// --- admin panel (localhost only; the backend checks X-Admin-Password) ---------------
+
+const adminRemoteNote = document.getElementById("admin-remote-note");
+const adminUnlock = document.getElementById("admin-unlock");
+const adminPasswordInput = document.getElementById("admin-password");
+const adminUnlockButton = document.getElementById("admin-unlock-button");
+const adminPanel = document.getElementById("admin-panel");
+const adminLock = document.getElementById("admin-lock");
+const adminError = document.getElementById("admin-error");
+const adminErrorText = document.getElementById("admin-error-text");
+const uploadForm = document.getElementById("upload-form");
+const uploadFile = document.getElementById("upload-file");
+const uploadButton = document.getElementById("upload-button");
+const uploadStatus = document.getElementById("upload-status");
+const documentsRefresh = document.getElementById("documents-refresh");
+const documentsEmpty = document.getElementById("documents-empty");
+const documentsList = document.getElementById("documents-list");
+
+// The admin password lives ONLY in this variable: never in storage, cookies, the
+// URL, the console, a DOM attribute or a message. null = locked.
+let adminPassword = null;
+let uploadBusy = false;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function showAdminError(message) {
+  adminErrorText.textContent = message;
+  adminError.hidden = false;
+}
+
+function clearAdminError() {
+  adminError.hidden = true;
+  adminErrorText.textContent = "";
+}
+
+/**
+ * One admin request. Returns {status, data} (data = parsed JSON or null);
+ * status is "network" or "timeout" when no response arrived.
+ */
+async function adminRequest(path, { password, method = "GET", body = null, timeout = ADMIN_TIMEOUT_MS }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(`${apiBase}${path}`, {
+      method,
+      headers: { "X-Admin-Password": password, Accept: "application/json" },
+      body,
+      signal: controller.signal,
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+    });
+    const parsed = parseErrorBody(await response.text());
+    return { status: response.status, ok: response.ok, data: parsed.isJson ? parsed.data : null };
+  } catch {
+    return { status: controller.signal.aborted ? "timeout" : "network", ok: false, data: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function updateUploadButton() {
+  uploadButton.disabled = uploadBusy || adminPassword === null || uploadFile.files.length !== 1;
+  uploadButton.textContent = uploadBusy ? "Uploading..." : "Upload";
+}
+
+function lockPanel(message = null) {
+  adminPassword = null;
+  adminPanel.hidden = true;
+  adminUnlock.hidden = false;
+  documentsList.replaceChildren();
+  documentsList.hidden = true;
+  documentsEmpty.hidden = true;
+  uploadStatus.textContent = "";
+  uploadForm.reset();
+  updateUploadButton();
+  if (message) {
+    showAdminError(message);
+  } else {
+    clearAdminError();
+  }
+}
+
+function textElement(tag, className, text) {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+
+/** One list item: name + status badge, meta line, error line only when present. */
+function documentItem(row) {
+  const item = document.createElement("li");
+  item.className = "doc-item";
+  const head = document.createElement("div");
+  head.className = "doc-head";
+  head.append(textElement("span", "doc-name", row.filename));
+  head.append(textElement("span", `badge status-${row.status}`, row.statusLabel));
+  item.append(head);
+  item.append(textElement("p", "doc-meta", documentMetaText(row)));
+  if (row.error) {
+    item.append(textElement("p", "doc-error", row.error));
+  }
+  return item;
+}
+
+function renderDocuments(view) {
+  documentsList.replaceChildren();
+  if (view.kind === "invalid") {
+    documentsList.hidden = true;
+    documentsEmpty.hidden = true;
+    showAdminError(view.message);
+    return;
+  }
+  documentsEmpty.hidden = view.kind !== "empty";
+  documentsList.hidden = view.kind !== "rows";
+  if (view.kind !== "rows") {
+    return;
+  }
+  documentsList.append(...view.rows.map(documentItem));
+}
+
+/** Reload the table; returns the documents view, or null when the request failed. */
+async function refreshDocuments() {
+  if (adminPassword === null) {
+    return null;
+  }
+  const result = await adminRequest("/documents", { password: adminPassword });
+  if (locksPanel(result.status, "documents")) {
+    lockPanel(SESSION_ENDED_MESSAGE);
+    return null;
+  }
+  if (!result.ok) {
+    showAdminError(adminErrorMessage(result.status, "documents"));
+    return null;
+  }
+  const view = documentsView(result.data);
+  renderDocuments(view);
+  return view;
+}
+
+adminUnlock.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const candidate = adminPasswordInput.value;
+  adminPasswordInput.value = ""; // cleared after every attempt
+  if (candidate === "") {
+    showAdminError("Enter the admin password.");
+    return;
+  }
+  clearAdminError();
+  adminUnlockButton.disabled = true;
+  try {
+    const result = await adminRequest("/documents", { password: candidate });
+    if (!result.ok) {
+      showAdminError(adminErrorMessage(result.status, "unlock"));
+      return;
+    }
+    const view = documentsView(result.data);
+    if (view.kind === "invalid") {
+      showAdminError(view.message);
+      return;
+    }
+    adminPassword = candidate;
+    adminUnlock.hidden = true;
+    adminPanel.hidden = false;
+    renderDocuments(view);
+    updateUploadButton();
+  } finally {
+    adminUnlockButton.disabled = false;
+  }
+});
+
+adminLock.addEventListener("click", () => lockPanel());
+
+documentsRefresh.addEventListener("click", async () => {
+  clearAdminError();
+  documentsRefresh.disabled = true;
+  try {
+    await refreshDocuments();
+  } finally {
+    documentsRefresh.disabled = false;
+  }
+});
+
+uploadFile.addEventListener("change", updateUploadButton);
+
+async function followJob(jobId, filename) {
+  const deadline = Date.now() + POLL_LIMIT_MS;
+  uploadStatus.textContent = `${filename}: saved, ingesting...`;
+  while (Date.now() < deadline) {
+    await sleep(POLL_INTERVAL_MS);
+    if (adminPassword === null) {
+      return; // locked while waiting
+    }
+    const result = await adminRequest(`/status/${jobId}`, { password: adminPassword });
+    if (locksPanel(result.status, "status")) {
+      lockPanel(SESSION_ENDED_MESSAGE);
+      return;
+    }
+    if (!result.ok) {
+      showAdminError(adminErrorMessage(result.status, "status"));
+      return;
+    }
+    if (isJobFinished(result.data)) {
+      const job = result.data !== null && typeof result.data === "object" ? result.data : {};
+      const outcome = fileOutcomeFromSummary(job.summary, filename);
+      const view = await refreshDocuments();
+      if (adminPassword !== null) {
+        uploadStatus.textContent = outcomeText(
+          outcome, filename, view === null ? null : chunksForFile(view, filename), job.status,
+        );
+      }
+      return;
+    }
+  }
+  uploadStatus.textContent = POLL_GAVE_UP_MESSAGE;
+}
+
+uploadForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (uploadBusy || adminPassword === null || uploadFile.files.length !== 1) {
+    return;
+  }
+  const file = uploadFile.files[0];
+  const form = new FormData();
+  form.append("file", file, file.name);
+  clearAdminError();
+  uploadBusy = true;
+  updateUploadButton();
+  uploadStatus.textContent = "Uploading...";
+  try {
+    const result = await adminRequest("/upload", {
+      password: adminPassword, method: "POST", body: form, timeout: UPLOAD_TIMEOUT_MS,
+    });
+    if (locksPanel(result.status, "upload")) {
+      lockPanel(SESSION_ENDED_MESSAGE);
+      return;
+    }
+    if (!result.ok) {
+      uploadStatus.textContent = "";
+      showAdminError(adminErrorMessage(result.status, "upload"));
+      return;
+    }
+    const view = uploadResultView(result.data);
+    if (view.kind === "invalid") {
+      uploadStatus.textContent = "";
+      showAdminError(view.message);
+      return;
+    }
+    uploadForm.reset();
+    if (view.kind === "saved") {
+      uploadStatus.textContent = `${view.filename}: ${view.note}`;
+      await refreshDocuments();
+      return;
+    }
+    await followJob(view.jobId, view.filename);
+  } finally {
+    uploadBusy = false;
+    updateUploadButton();
+  }
+});
+
+if (apiBase === "") {
+  adminUnlock.hidden = false;
+} else {
+  adminRemoteNote.textContent = REMOTE_NOTE;
+  adminRemoteNote.hidden = false;
 }
 
 // --- start -----------------------------------------------------------------------

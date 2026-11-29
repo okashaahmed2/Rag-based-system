@@ -540,11 +540,29 @@ PUBLIC (planned: Step C tunnel, Step D Vercel)
   and document.cookie (nothing is stored in the browser) (pytest scan).
 - Tests: `tests/test_api_web.py` (pytest) and `node --test
   "web/tests/*.test.mjs"` (built-in Node runner, no packages).
-- Admin panel (Step B2, planned) will call the Phase 12 endpoints from
-  localhost only: POST /upload, GET /documents, GET /status/{job_id} with
-  X-Admin-Password. Security is enforced in the backend; the UI only shows
-  or hides controls. The admin password stays in browser memory only
-  (re-enter after a refresh).
+- Admin panel (Step B2, implemented; `web/js/admin.js` pure helpers + DOM
+  code in `app.js`), shown only when the page is served from 127.0.0.1 /
+  localhost (apiBase ""), otherwise a fixed note. Security is enforced in
+  the backend; the UI only shows or hides controls:
+
+```
+Unlock: password input -> GET /documents + X-Admin-Password
+          200 -> keep the password in ONE module variable (never storage,
+                 cookies, URL, console, DOM attribute or message), show panel
+          401 "Wrong password" | 429 "Too many attempts..." | 503 "not configured"
+        the input is cleared after every attempt; Lock clears the variable
+Upload: one .pdf -> POST /upload (FormData "file") + header
+          202 job_id -> GET /status/{job_id} every 1.5 s (give up after 10 min)
+                     -> outcome from summary.files, chunk count from GET /documents
+          202 job_id null -> server note; 409 / 413 / 422 / 429 / 503 -> fixed text
+Any 401 after unlocking -> panel locks ("Admin session ended. Unlock again.")
+```
+
+  Documents are a stacked list (name + status badge; "N chunks · N attempts
+  · date time"; error line only when present), not a table: the right
+  column is too narrow for six columns. `.layout > *` and everything inside
+  the admin card have `min-width: 0` (flex/grid items otherwise refuse to
+  shrink below their content and overflow the card); admin rows wrap.
 - Planned, Step C: tunnel, CORS for the Vercel origin, tunnel-vs-local
   detection, /query rate limit, CSRF fix for POST /ingest/scan. Step D:
   Vercel deploy of web/ only.
