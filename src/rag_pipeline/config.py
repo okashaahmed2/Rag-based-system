@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # src/rag_pipeline/config.py -> parents[0]=rag_pipeline, [1]=src, [2]=project root.
@@ -67,6 +67,9 @@ class Settings(BaseSettings):
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # Never echo a raw value in a startup error (someone may paste the admin
+        # password into RAG_ADMIN_PASSWORD_HASH by mistake).
+        hide_input_in_errors=True,
     )
 
     project_root: Path = PROJECT_ROOT
@@ -130,6 +133,9 @@ class Settings(BaseSettings):
     api_docs_enabled: bool = False
     #: Accepted ``Host`` header values (anything else -> HTTP 400). n8n calls 127.0.0.1.
     api_allowed_hosts: list[str] = ["127.0.0.1", "localhost"]
+    #: scrypt hash of the shared admin password (scripts/make_admin_hash.py);
+    #: None/empty = admin endpoints answer 503. Never the password itself.
+    admin_password_hash: str | None = Field(default=None, repr=False)
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -179,6 +185,20 @@ class Settings(BaseSettings):
         if value < MIN_MAX_PDF_PAGES:
             raise ValueError(f"RAG_MAX_PDF_PAGES must be >= {MIN_MAX_PDF_PAGES}, got {value}")
         return value
+
+    @field_validator("admin_password_hash")
+    @classmethod
+    def _check_admin_password_hash(cls, value: str | None) -> str | None:
+        """Empty -> None (unset); otherwise the scrypt format must parse (value never echoed)."""
+        if value is None or not value.strip():
+            return None
+        from rag_pipeline.api.admin import PasswordHashFormatError, parse_password_hash
+
+        try:
+            parse_password_hash(value)
+        except PasswordHashFormatError as exc:
+            raise ValueError(f"RAG_ADMIN_PASSWORD_HASH is malformed: {exc}") from None
+        return value.strip()
 
     @field_validator("job_retention_days")
     @classmethod

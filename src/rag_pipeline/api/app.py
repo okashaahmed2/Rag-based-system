@@ -69,6 +69,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from rag_pipeline.answering import AnswerStatus, RagAnswer, answer_question
 
+from rag_pipeline.api.admin import Clock as AdminClock
+from rag_pipeline.api.admin import build_admin_guard
+from rag_pipeline.api.documents import DocumentsResponse, list_documents
 from rag_pipeline.api.jobs import (
     InboxRunner,
     SingleFileRunner,
@@ -645,6 +648,7 @@ def create_app(
     inbox_runner: InboxRunner = ingest_inbox,
     single_file_runner: SingleFileRunner = ingest_one_file,
     configure_logging: bool = True,
+    admin_clock: AdminClock = time.monotonic,
 ) -> FastAPI:
     """Build the FastAPI app; the pipeline is wired in its lifespan (see module docs).
 
@@ -657,6 +661,7 @@ def create_app(
         single_file_runner: What a ``POST /ingest`` job runs (tests inject a fake).
         configure_logging: Call :func:`setup_logging` at startup (tests pass
             ``False`` to keep pytest's logging untouched).
+        admin_clock: Clock of the admin attempt limiter (tests inject a fake).
     """
     app_settings = settings if settings is not None else get_settings()
     make_client = http_client_factory if http_client_factory is not None else default_http_client
@@ -710,6 +715,8 @@ def create_app(
         redoc_url="/redoc" if docs else None,
         openapi_url="/openapi.json" if docs else None,
     )
+    # Admin access (fail closed when no hash is configured); in memory, per process.
+    app.state.admin_guard = build_admin_guard(app_settings.admin_password_hash, clock=admin_clock)
     # HTTPException keeps FastAPI's default handler ({"detail": ...}, unchanged).
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(Exception, handle_unexpected_error)
@@ -731,6 +738,18 @@ def create_app(
     )
 
     validation_422 = {"model": ValidationErrorResponse, "description": "Invalid request"}
+    admin_errors: dict[int | str, dict[str, Any]] = {
+        401: {"model": ErrorResponse, "description": "Missing or wrong admin password"},
+        429: {"model": ErrorResponse, "description": "Too many failed attempts"},
+        503: {"model": ErrorResponse, "description": "Admin access is not configured"},
+    }
+    app.add_api_route(
+        "/documents",
+        list_documents,
+        methods=["GET"],
+        response_model=DocumentsResponse,
+        responses=admin_errors,
+    )
     app.add_api_route("/health", health, methods=["GET"], response_model=HealthResponse)
     app.add_api_route(
         "/ingest/scan",
