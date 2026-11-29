@@ -1,0 +1,264 @@
+{
+  "run": {
+    "stamp": "20261129-192936",
+    "kind": "language probes (Phase 13 pre-registered answer language rule)",
+    "git": {
+      "commit": "d6dc3104d6a638032a6796c1de9119692d549e81",
+      "dirty": true
+    },
+    "config": "all-minilm-l6-v2_600_120",
+    "store_copy": "data/eval/answer_runs/20261129-192936_probes/store",
+    "ollama_version": "0.40.19",
+    "llm_model": "llama3.2:3b",
+    "temperature": 0.0,
+    "top_k": 5,
+    "num_predict": 256
+  },
+  "probes": [
+    {
+      "id": "P1",
+      "question": "how we use svm",
+      "question_language": "en",
+      "error": null,
+      "status": "answered",
+      "answer": "SVM ko use karne ke liye, sabse pehle data ko train karna hota hai, jismein decision boundary ko find karna hota hai [S2][S3]. Iske baad, SVM ko use karne ke liye test data ko input kiya jata hai aur decision boundary par basis par prediction kiya jata hai [S2]. [S3]",
+      "cited": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 1
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 7
+        }
+      ],
+      "sources": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 32,
+          "similarity": 0.5915
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 1,
+          "similarity": 0.5357
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 7,
+          "similarity": 0.5286
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 29,
+          "similarity": 0.5245
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 31,
+          "similarity": 0.5116
+        }
+      ],
+      "roman_urdu_hits": [
+        "ko",
+        "ke",
+        "liye",
+        "ko",
+        "karna",
+        "hota",
+        "hai",
+        "ko",
+        "karna",
+        "hota",
+        "hai",
+        "ko",
+        "ke",
+        "liye",
+        "ko",
+        "jata",
+        "hai",
+        "aur",
+        "jata",
+        "hai"
+      ],
+      "roman_urdu": true,
+      "truncated": false,
+      "thinking_leaked": false,
+      "prompt_tokens": 880,
+      "completion_tokens": 85,
+      "total_seconds": 1.5096959,
+      "wall_seconds": 1.8512425999997504
+    },
+    {
+      "id": "P2",
+      "question": "what is k in knn",
+      "question_language": "en",
+      "error": null,
+      "status": "answered",
+      "answer": "K = number of nearest neighbors [S4][S5].",
+      "cited": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 10
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 11
+        }
+      ],
+      "sources": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 14,
+          "similarity": 0.6537
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 17,
+          "similarity": 0.5964
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 13,
+          "similarity": 0.5935
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 10,
+          "similarity": 0.5766
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 11,
+          "similarity": 0.5745
+        }
+      ],
+      "roman_urdu_hits": [],
+      "roman_urdu": false,
+      "truncated": false,
+      "thinking_leaked": false,
+      "prompt_tokens": 846,
+      "completion_tokens": 14,
+      "total_seconds": 0.4915657,
+      "wall_seconds": 0.8478445000000647
+    },
+    {
+      "id": "P3",
+      "question": "how does k-means choose the clusters",
+      "question_language": "en",
+      "error": null,
+      "status": "answered",
+      "answer": "K-Means centroid ko apne cluster ke points ka mean/center hota hai [S2][S5].",
+      "cited": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 34
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 16
+        }
+      ],
+      "sources": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 17,
+          "similarity": 0.7232
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 34,
+          "similarity": 0.6688
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 31,
+          "similarity": 0.6098
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 20,
+          "similarity": 0.598
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 16,
+          "similarity": 0.5473
+        }
+      ],
+      "roman_urdu_hits": [
+        "ko",
+        "ke",
+        "ka",
+        "hota",
+        "hai"
+      ],
+      "roman_urdu": true,
+      "truncated": false,
+      "thinking_leaked": false,
+      "prompt_tokens": 1002,
+      "completion_tokens": 26,
+      "total_seconds": 0.6058823,
+      "wall_seconds": 0.9521882999997615
+    },
+    {
+      "id": "P4",
+      "question": "SVM kya hai?",
+      "question_language": "roman_urdu",
+      "error": null,
+      "status": "answered",
+      "answer": "SVM ek supervised machine learning algorithm hai. [S1][S2] Iska main purpose classification mein: Different classes ke darmiyan aisi boundary find karna jo classes ke points se maximum possible distance par ho. [S1]",
+      "cited": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 1
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 32
+        }
+      ],
+      "sources": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 1,
+          "similarity": 0.6179
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 32,
+          "similarity": 0.5465
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 4,
+          "similarity": 0.5421
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 28,
+          "similarity": 0.5197
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 16,
+          "similarity": 0.519
+        }
+      ],
+      "roman_urdu_hits": [
+        "hai",
+        "mein",
+        "ke",
+        "karna",
+        "ke"
+      ],
+      "roman_urdu": true,
+      "truncated": false,
+      "thinking_leaked": false,
+      "prompt_tokens": 991,
+      "completion_tokens": 50,
+      "total_seconds": 1.0040818,
+      "wall_seconds": 1.3472418000001198
+    }
+  ]
+}

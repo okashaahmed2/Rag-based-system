@@ -1,0 +1,588 @@
+{
+  "run": {
+    "started_at": "2026-11-29T19:28:47+05:00",
+    "stamp": "20261129-192847",
+    "git": {
+      "commit": "d6dc3104d6a638032a6796c1de9119692d549e81",
+      "dirty": true
+    },
+    "config": "all-minilm-l6-v2_600_120",
+    "store_copy": "data/eval/answer_runs/20261129-192847/store",
+    "ollama_version": "0.40.19",
+    "llm_model": "llama3.2:3b",
+    "temperature": 0.0,
+    "top_k": 5,
+    "num_predict": 256,
+    "num_ctx": 4096,
+    "golden_set": {
+      "file": "eval/golden_set.jsonl",
+      "sha256": "b33a45532cf21a4781ea4d674f6cb779a2819cd763ddb15d30338c041763a49e"
+    }
+  },
+  "manifest": {
+    "config": "all-minilm-l6-v2_600_120",
+    "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+    "chunk_size": 600,
+    "chunk_overlap": 120,
+    "corpus": [
+      {
+        "filename": "LACE_research_paper_2col.pdf",
+        "doc_id": "1ca89221355145227af9c7b92e6e56cde972b9ccf7daff83f92f7ac248c5b87c"
+      },
+      {
+        "filename": "Lecture07_DecisionTrees.pdf",
+        "doc_id": "f00df119cf8faec246585e54a5359b055ae54b173a0c4cc865e876ebef19585e"
+      },
+      {
+        "filename": "not_a_pdf_test.pdf",
+        "doc_id": "37acea8bd0389ecbd2d01b8ec3a2f0e2b0b41cce7b2f3a284733d0cdbd12ae5e"
+      },
+      {
+        "filename": "partly_blank_test.pdf",
+        "doc_id": "0c091147571c260fb5a8728cb5aa7df46b3153671df1e4ba852a84901d8b6183"
+      },
+      {
+        "filename": "password_protected_test.pdf",
+        "doc_id": "4f933baa6b112fa0b580d1daae8db90394f33d426ad8ded6b2cc795cb6a044b4"
+      },
+      {
+        "filename": "scanned_notes_test.pdf",
+        "doc_id": "7cb8c2a7adec645a47dd8de0e5460b6d5d952095051d4b9922027b1f098e1110"
+      },
+      {
+        "filename": "SVM,K-mean,KNN.pdf",
+        "doc_id": "9d342b95139c3a153836e2ee1d1ef5d00ba2483fdbdd9d36d404dc6a5a7ff25b"
+      },
+      {
+        "filename": "svm_copy_renamed.pdf",
+        "doc_id": "9d342b95139c3a153836e2ee1d1ef5d00ba2483fdbdd9d36d404dc6a5a7ff25b"
+      }
+    ],
+    "embedding_dim": 384,
+    "created_at": "2026-11-23T09:06:50+00:00"
+  },
+  "summary": {
+    "questions": 15,
+    "answerable_outcomes": {
+      "abstained": 2,
+      "correct": 11
+    },
+    "negative_outcomes": {
+      "correct_refusal": 2
+    },
+    "lexical": {
+      "not_applicable": 4,
+      "supported": 11
+    },
+    "wall_seconds_median": 1.1466103999991901,
+    "wall_seconds_max": 3.029823499999111,
+    "errors": 0
+  },
+  "questions": [
+    {
+      "id": "q01",
+      "tags": [
+        "table"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "not_found",
+      "outcome": "abstained",
+      "reasons": [
+        "not_found"
+      ],
+      "citation_hit": false,
+      "missing_fact_groups": [],
+      "lexical": "not_applicable",
+      "missing_tokens": [],
+      "cited": [],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 884,
+      "completion_tokens": 3,
+      "load_seconds": 2.224669,
+      "prompt_eval_seconds": 0.431176,
+      "eval_seconds": 0.024326,
+      "total_seconds": 2.6870129,
+      "wall_seconds": 3.029823499999111,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q02",
+      "tags": [
+        "table"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "LACE_research_paper_2col.pdf",
+          "page": 3
+        },
+        {
+          "filename": "LACE_research_paper_2col.pdf",
+          "page": 3
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 1370,
+      "completion_tokens": 33,
+      "load_seconds": 0.003119,
+      "prompt_eval_seconds": 0.569258,
+      "eval_seconds": 0.376486,
+      "total_seconds": 0.9921321,
+      "wall_seconds": 1.351680599998872,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q03",
+      "tags": [
+        "fact"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "not_found",
+      "outcome": "abstained",
+      "reasons": [
+        "not_found"
+      ],
+      "citation_hit": false,
+      "missing_fact_groups": [],
+      "lexical": "not_applicable",
+      "missing_tokens": [],
+      "cited": [],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 1001,
+      "completion_tokens": 3,
+      "load_seconds": 0.0022215,
+      "prompt_eval_seconds": 0.383318,
+      "eval_seconds": 0.023454,
+      "total_seconds": 0.4661845,
+      "wall_seconds": 0.8311671000010392,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q04",
+      "tags": [
+        "comparison"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "LACE_research_paper_2col.pdf",
+          "page": 3
+        },
+        {
+          "filename": "LACE_research_paper_2col.pdf",
+          "page": 3
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 1081,
+      "completion_tokens": 47,
+      "load_seconds": 0.0038306,
+      "prompt_eval_seconds": 0.414256,
+      "eval_seconds": 0.53114,
+      "total_seconds": 1.000391,
+      "wall_seconds": 1.3452416000000085,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q05",
+      "tags": [
+        "definition"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "Lecture07_DecisionTrees.pdf",
+          "page": 4
+        },
+        {
+          "filename": "Lecture07_DecisionTrees.pdf",
+          "page": 5
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 838,
+      "completion_tokens": 41,
+      "load_seconds": 0.0039291,
+      "prompt_eval_seconds": 0.306934,
+      "eval_seconds": 0.458305,
+      "total_seconds": 0.8138315,
+      "wall_seconds": 1.1534173999989434,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q06",
+      "tags": [
+        "fact"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "Lecture07_DecisionTrees.pdf",
+          "page": 9
+        },
+        {
+          "filename": "Lecture07_DecisionTrees.pdf",
+          "page": 5
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 777,
+      "completion_tokens": 32,
+      "load_seconds": 0.0065478,
+      "prompt_eval_seconds": 0.339127,
+      "eval_seconds": 0.355919,
+      "total_seconds": 0.7378989,
+      "wall_seconds": 1.1466103999991901,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q07",
+      "tags": [
+        "comparison"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "Lecture07_DecisionTrees.pdf",
+          "page": 7
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 867,
+      "completion_tokens": 37,
+      "load_seconds": 0.0599987,
+      "prompt_eval_seconds": 0.321019,
+      "eval_seconds": 0.413619,
+      "total_seconds": 0.8301079,
+      "wall_seconds": 1.1948754000004556,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q08",
+      "tags": [
+        "comparison"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "Lecture07_DecisionTrees.pdf",
+          "page": 12
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 891,
+      "completion_tokens": 28,
+      "load_seconds": 0.006713,
+      "prompt_eval_seconds": 0.323912,
+      "eval_seconds": 0.311378,
+      "total_seconds": 0.6803132,
+      "wall_seconds": 1.039088499999707,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q09",
+      "tags": [
+        "definition",
+        "roman_urdu"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 3
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 32
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 4
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 925,
+      "completion_tokens": 33,
+      "load_seconds": 0.0038506,
+      "prompt_eval_seconds": 0.355174,
+      "eval_seconds": 0.369267,
+      "total_seconds": 0.7670014,
+      "wall_seconds": 1.1027603999991697,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q10",
+      "tags": [
+        "fact",
+        "roman_urdu"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 4
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 1
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 935,
+      "completion_tokens": 32,
+      "load_seconds": 0.0056344,
+      "prompt_eval_seconds": 0.293818,
+      "eval_seconds": 0.355916,
+      "total_seconds": 0.6938497,
+      "wall_seconds": 1.039735100001053,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q11",
+      "tags": [
+        "comparison",
+        "roman_urdu"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 17
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 11
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 898,
+      "completion_tokens": 54,
+      "load_seconds": 0.0043982,
+      "prompt_eval_seconds": 0.323774,
+      "eval_seconds": 0.606726,
+      "total_seconds": 0.9726493,
+      "wall_seconds": 1.3275945999994292,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q12",
+      "tags": [
+        "fact",
+        "roman_urdu"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 34
+        },
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 20
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 964,
+      "completion_tokens": 65,
+      "load_seconds": 0.0046462,
+      "prompt_eval_seconds": 0.307937,
+      "eval_seconds": 0.734635,
+      "total_seconds": 1.0870908,
+      "wall_seconds": 1.4474852000003011,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q13",
+      "tags": [
+        "fact",
+        "roman_urdu"
+      ],
+      "answerable": true,
+      "error": null,
+      "status": "answered",
+      "outcome": "correct",
+      "reasons": [],
+      "citation_hit": true,
+      "missing_fact_groups": [],
+      "lexical": "supported",
+      "missing_tokens": [],
+      "cited": [
+        {
+          "filename": "SVM,K-mean,KNN.pdf",
+          "page": 13
+        }
+      ],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 869,
+      "completion_tokens": 38,
+      "load_seconds": 0.005519,
+      "prompt_eval_seconds": 0.323644,
+      "eval_seconds": 0.426077,
+      "total_seconds": 0.7985921,
+      "wall_seconds": 1.1433026999984577,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q14",
+      "tags": [
+        "negative"
+      ],
+      "answerable": false,
+      "error": null,
+      "status": "not_found",
+      "outcome": "correct_refusal",
+      "reasons": [],
+      "citation_hit": null,
+      "missing_fact_groups": [],
+      "lexical": "not_applicable",
+      "missing_tokens": [],
+      "cited": [],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 789,
+      "completion_tokens": 3,
+      "load_seconds": 0.0033927,
+      "prompt_eval_seconds": 0.283656,
+      "eval_seconds": 0.023588,
+      "total_seconds": 0.3501848,
+      "wall_seconds": 0.7015829000010854,
+      "truncated": false,
+      "thinking_leaked": false
+    },
+    {
+      "id": "q15",
+      "tags": [
+        "negative"
+      ],
+      "answerable": false,
+      "error": null,
+      "status": "not_found",
+      "outcome": "correct_refusal",
+      "reasons": [],
+      "citation_hit": null,
+      "missing_fact_groups": [],
+      "lexical": "not_applicable",
+      "missing_tokens": [],
+      "cited": [],
+      "invalid_citations": [],
+      "llm_called": true,
+      "prompt_tokens": 825,
+      "completion_tokens": 3,
+      "load_seconds": 0.0033048,
+      "prompt_eval_seconds": 0.298593,
+      "eval_seconds": 0.023519,
+      "total_seconds": 0.3577599,
+      "wall_seconds": 0.7249644000003173,
+      "truncated": false,
+      "thinking_leaked": false
+    }
+  ]
+}

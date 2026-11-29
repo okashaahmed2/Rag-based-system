@@ -97,6 +97,8 @@
   deployment): COMPLETE (2026-11-29)
 - Phase 13 Step A (static UI served by FastAPI at /ui + query panel, local
   only): COMPLETE (2026-11-29), browser check by the user pending
+- Phase 13 answer language rule (one pre-registered attempt, d6dc310): FAIL
+  on condition 4 (2026-11-29); SYSTEM_PROMPT unchanged
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -641,6 +643,24 @@
 - Coverage (Phase 13 Step A, Phase 11 command): lines 98.29% (3332/3390),
   branches 96.09% (738/768); api/app.py 100%
 - 1882 pytest tests passing
+- Phase 13 answer language attempt (prompt rule 6 "same language as the
+  question", run 20261129-192847 vs baseline 20261129-172816): auto outcomes
+  correct 11, wrong 0, abstained 2 (q01, q03), negatives 2/2, errors /
+  invalid / truncated 0, lexical supported 11; only q12 changed outcome
+  (hand label WRONG); answer texts changed on q02, q04, q07, q09, q11, q12,
+  q13; q12 became Roman Urdu (13 hits, 26 -> 65 completion tokens, cites
+  SVM notes p.34 + p.20); median wall 1.15 s, max 3.03 s. Probes 20261129-
+  192936: P1 "how we use svm" Roman Urdu (20 hits), P2 "what is k in knn"
+  English ("K = number of nearest neighbors"), P3 "how does k-means choose
+  the clusters" Roman Urdu (5 hits), P4 "SVM kya hai?" Roman Urdu (5 hits,
+  report only). Roman Urdu flag on the BASELINE golden answers: 0 flagged
+  (every answered reply 0 hits). Live data per-file fingerprint identical
+  before/after (23 entries)
+- scripts/roman_urdu_flag.py: >= 3 whole-word, case-insensitive hits from the
+  pre-registered 17-word list (repeats count; letters, digits and "_" are
+  word characters), tests/test_roman_urdu_flag.py
+- 1896 pytest tests passing (after the FAIL restore of answering.py and
+  tests/test_answering.py; 1899 with the rule-6 tests during the attempt)
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -886,6 +906,13 @@
   formatSeconds), config.js (DEFAULT_API_BASE = null only),
   tests/api.test.mjs (node --test)
 - tests/test_api_web.py
+- scripts/roman_urdu_flag.py (roman_urdu_flag, flag_answers_file; CLI on an
+  answers.jsonl), tests/test_roman_urdu_flag.py
+- eval/results/answers/20261129-192847_all-minilm-l6-v2_600_120_llama3-2-3b.json
+  (language attempt, golden) and
+  eval/results/answers/20261129-192936_probes_all-minilm-l6-v2_600_120_llama3-2-3b.json
+  (P1-P4 incl. answer text; made by a scratchpad script that uses
+  run_answer_eval.copy_store / check_copied_manifest + answer_question)
 
 ## Key decisions
 - Python 3.11 only; n8n 2.14.2 via npm -> FastAPI URL from n8n:
@@ -1355,6 +1382,20 @@
   lexical-check counts, which answers changed vs baseline, the Roman Urdu flag
   on the BASELINE answers.
   FAIL -> SYSTEM_PROMPT stays unchanged; result recorded; no rewording.
+  RESULT (2026-11-29): FAIL on condition 4. Golden run 20261129-192847 +
+  probes 20261129-192936 (llama3.2:3b, GPU, top_k 5, temperature 0, git
+  d6dc310 dirty = the uncommitted prompt change). (1) error/invalid/truncated
+  0/0/0 on 15 + 4: PASS. (2) negatives 2/2 correct_refusal: PASS. (3) the only
+  changed answerable outcome was q12 (auto wrong -> correct); hand label by
+  mentor + user: q12 = WRONG (the answer does not state that K-Means++ does
+  not choose K; the negation is required by the definition of correct) ->
+  correct 10, wrong 1: PASS. (4) Roman Urdu-flagged answered replies to
+  English questions: q12 (13 hits), P1 (20), P3 (5): FAIL. SYSTEM_PROMPT
+  stays unchanged (answering.py and tests/test_answering.py restored).
+  Mistake in the pre-registration (mentor's): rule 5 of SYSTEM_PROMPT already
+  says "Answer in English in 1 to 3 short sentences"; the new rule was added
+  as rule 6 next to it, so for P4 the two rules contradict each other, and
+  for English questions the model drifted to Roman Urdu despite both rules.
 
 ## Open questions
 - Questions will be asked in English; document types are lecture slides and
@@ -1377,6 +1418,11 @@
   approval would be needed)?
 - A larger golden set incl. questions on Phase8_Concepts_and_Interview_QA.pdf
   (needs a new eval store)?
+- Language drift with Roman Urdu sources - candidate fixes: instruction after
+  the question in the user message, or a post-check with one retry; needs a
+  new pre-registered rule and new probes (the Phase 13 prompt rule 6 attempt
+  FAILED; with the current prompt the baseline golden answers are 0 flagged,
+  but the probes P1-P4 were never run with it)
 
 ## Verified versions
 Python 3.11.9 | pip 26.3 | setuptools 84.2.1 (upgraded from 65.5.0 by the
@@ -1550,7 +1596,8 @@ Windows 11, PowerShell 5.1
 
 ## Next precise task
 User: open http://127.0.0.1:8000/ui/ in a browser (Phase 13 Step A check),
-then push. Next step (only when the user starts it): Phase 13 Step B, admin
+then push. The answer language rule is closed (FAIL, prompt unchanged); the
+regression baseline stays 20261129-172816. Next step (only when the user starts it): Phase 13 Step B, admin
 panel on the right side (upload, document list, job progress; localhost
 only). Steps C (tunnel, CORS, rate limit, CSRF) and D (Vercel) follow.
 Phase 9 open items stay open.

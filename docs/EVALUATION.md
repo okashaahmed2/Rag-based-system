@@ -110,6 +110,44 @@ Verdict: **PASS**. The automatic outcome is accepted as the regression check.
 | q03 (fact) | abstained | The model replied NOT_FOUND although the expected page was at retrieval rank 1. Whether the specific "Pipeline" paragraph chunk was among the retrieved chunks is not verified (page-level check only). |
 | q12 (fact) | wrong | The facts are right (K-Means++ does not choose K; it improves initial centroid selection), but the answer cites only SVM notes p.20 (WCSS); K-Means++ is on pp.21-22. Auto reason `citation_miss`; lexical `unsupported` (missing "initial centroid"). |
 
+## 5a. Answer language attempt (Phase 13, FAIL)
+
+Goal: an English question gets an English answer even when the sources are
+the Roman Urdu notes. One pre-registered attempt (rule in
+`docs/PROJECT_STATE.md`, commit d6dc310, before any change or run): append to
+`SYSTEM_PROMPT` as rule 6 "Write the answer in the same language as the
+question, even if the sources use another language. Keep technical terms,
+names and numbers exactly as in the sources. NOT_FOUND is never translated."
+A reply counts as Roman Urdu with >= 3 whole-word hits from a fixed 17-word
+list (`scripts/roman_urdu_flag.py`).
+
+| Run | File |
+|---|---|
+| golden, with rule 6 | `eval/results/answers/20261129-192847_all-minilm-l6-v2_600_120_llama3-2-3b.json` |
+| probes P1-P4, with rule 6 | `eval/results/answers/20261129-192936_probes_all-minilm-l6-v2_600_120_llama3-2-3b.json` |
+| baseline (unchanged prompt) | `eval/results/answers/20261129-172816_all-minilm-l6-v2_600_120_llama3-2-3b.json` |
+
+| Condition | Result |
+|---|---|
+| (1) error / invalid / truncated 0 on golden 15 + P1-P4 | PASS (0 / 0 / 0) |
+| (2) negatives 2/2 correct_refusal | PASS |
+| (3) correct >= 10/13, wrong <= 1 (changed outcomes by hand label) | PASS: only q12 changed (auto wrong -> correct); hand label by mentor + user WRONG (it does not state that K-Means++ does not choose K) -> correct 10, wrong 1 |
+| (4) 0 Roman Urdu answered replies to English questions | **FAIL**: q12 (13 hits), P1 "how we use svm" (20), P3 "how does k-means choose the clusters" (5) |
+
+Verdict: **FAIL** on condition 4. `SYSTEM_PROMPT` is unchanged and the
+regression baseline stays 20261129-172816.
+
+Reported, not conditions: P2 "what is k in knn" answered in English; P4 "SVM
+kya hai?" answered in Roman Urdu; on the baseline golden run the flag finds
+0 Roman Urdu answers; answer texts changed on 7 of 13 answerable questions
+(q02, q04, q07, q09, q11, q12, q13); median wall 1.15 s, max 3.03 s.
+
+Mistake in the pre-registration: rule 5 already said "Answer in English in 1
+to 3 short sentences". The new rule stood next to it, contradicting it for a
+Roman Urdu question, and the English questions still drifted into Roman Urdu.
+Open: an instruction after the question in the user message, or a post-check
+with one retry; either needs a new pre-registered rule and new probes.
+
 ## 6. Limitations
 
 - Small set: 13 answerable questions, so one question moves a rate by 0.077;
