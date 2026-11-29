@@ -594,11 +594,21 @@ Any 401 after unlocking -> panel locks ("Admin session ended. Unlock again.")
   the admin card have `min-width: 0` (flex/grid items otherwise refuse to
   shrink below their content and overflow the card); admin rows wrap.
 - Step C1 (implemented): exposure gate, CORS setting, /query load limits
-  (see API above). Planned, Step C2: a real Cloudflare quick tunnel; verify
-  on it the Host and Cf-* / X-Forwarded-For headers cloudflared really sends,
-  404 for non-public routes, /query + /health, the preflight from the real
-  Vercel origin and Cloudflare's timeout vs the 120 s LLM timeout. Step D:
-  Vercel deploy of web/ only.
+  (see API above).
+- Step C2 (verified 2026-11-30 with a real quick tunnel against staging on
+  8001, cloudflared 2026.11.2): cloudflared forwards Host = the random
+  `<words>.trycloudflare.com` tunnel host and adds Cdn-Loop,
+  Cf-Connecting-Ip, Cf-Ew-Via, Cf-Ipcountry, Cf-Ray, Cf-Visitor,
+  Cf-Warp-Tag-Id, Cf-Worker, X-Forwarded-For and X-Forwarded-Proto (names
+  only; no Forwarded, no X-Forwarded-Host). So a tunnel request is remote
+  both by its Host and by 6 of the gate's 8 proxy headers. Through the real
+  tunnel: /health status only, /query small talk + answered (q05),
+  non-public routes 404, remote wrong admin passwords never lock the local
+  admin, the per-minute window (3 in the test) gives 429 + Retry-After, the
+  preflight from the configured origin gets ACAO and another origin does
+  not. uvicorn's console access log shows the forwarded visitor address
+  (app.log does not). Not verified: Cloudflare's timeout vs the 120 s LLM
+  timeout (524), the real Vercel origin. Step D: Vercel deploy of web/ only.
 
 ## Local services
 n8n 127.0.0.1:5678 (npm, listens on ::) | FastAPI 127.0.0.1:8000 (web UI at /ui/) | Ollama 127.0.0.1:11434

@@ -108,12 +108,16 @@
 - Phase 13 small-talk handler (option A, rule-based, no LLM): COMPLETE
   (2026-11-29); live API restart needed to load it
 - Staging launcher serve --port (commit 280fd5c): COMPLETE (2026-11-30)
-- Phase 13 Step B2 (admin panel, localhost only): IMPLEMENTED (2026-11-30);
+- Phase 13 Step B2 (admin panel, localhost only): COMPLETE (2026-11-30);
   user browser check on staging passed functionally, two layout bugs found
-  and fixed; browser re-check of the layout fix pending. Step B is complete
-  when that re-check passes
+  and fixed; layout re-check DONE by the user (screenshot 2026-11-30: full
+  file names, meta line, nothing outside the card)
+- Phase 13 Step B (B1 + B2): COMPLETE (2026-11-30)
 - Phase 13 Step C1 (backend ready for a public tunnel: exposure gate, CORS
   setting, /query load limits; no real tunnel yet): COMPLETE (2026-11-30)
+- Phase 13 Step C2 (real Cloudflare quick tunnel against staging, verify
+  C1): COMPLETE (2026-11-30); every check passed, no code change; phone test
+  by the user pending (optional)
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -810,6 +814,50 @@
   api/exposure.py 96% (websocket refusal branch untested: the app has no
   websocket routes)
 - 2309 pytest tests passing; 74 node tests passing
+- Phase 13 Step C2 Part 1 (real quick tunnel, cloudflared 2026.11.2 via its
+  full path "C:\Program Files (x86)\cloudflared\cloudflared.exe", to a
+  scratch stdlib header-echo server on 127.0.0.1:8002; GET /anything through
+  the tunnel): header NAMES received (values not recorded except Host): Host
+  = the random <words>.trycloudflare.com tunnel host (NOT 127.0.0.1),
+  User-Agent, Accept, Accept-Encoding, Cdn-Loop, Cf-Connecting-Ip, Cf-Ew-Via,
+  Cf-Ipcountry, Cf-Ray, Cf-Visitor, Cf-Warp-Tag-Id, Cf-Worker, Connection,
+  X-Forwarded-For, X-Forwarded-Proto. Of the gate's 8 PROXY_HEADERS present:
+  cdn-loop, cf-connecting-ip, cf-ipcountry, cf-ray, cf-visitor,
+  x-forwarded-for; absent: forwarded, x-forwarded-host.
+  is_local_request(that request) = False (REMOTE), on the Host alone and on
+  the headers alone. cloudflared exit 0 after CTRL_BREAK; echo server
+  shutdown(); port 8002 free afterwards
+- Phase 13 Step C2 Part 2 (staging run 20261130-023954 on 127.0.0.1:8001,
+  Lecture07 copied from data/eval/corpus; child env only:
+  RAG_API_ALLOWED_HOSTS incl. *.trycloudflare.com, RAG_API_CORS_ORIGINS
+  ["https://example.vercel.app"], RAG_PUBLIC_QUERY_PER_MINUTE=3): local scan
+  succeeded (done 1). Through a REAL quick tunnel to 8001: GET /health ->
+  200 {"status": "ok"} only; POST /query "hello" -> smalltalk; golden q05 ->
+  answered citing Lecture07 p.4 and p.5, 18.37 s wall (server total 18.29 s;
+  likely an Ollama cold load, not measured separately); GET /documents, GET
+  /ui/, GET /, POST /ingest/scan, POST /upload, GET /status/<scan job id> ->
+  404 {"detail":"Not Found"}; 10 x GET /documents with a wrong
+  X-Admin-Password -> 10 x 404, then a LOCAL /documents with the wrong
+  password -> 401 (not 429: no lockout from remote); preflight OPTIONS
+  /query from https://example.vercel.app -> 200 with ACAO, from
+  https://evil.example -> 400 without ACAO; after q05's slot left the window,
+  4 real questions in a row -> 200, 200, 200, then 429 "Server busy, try
+  again shortly" with Retry-After 53; no response echoed a question.
+  app.log (82 new lines): 16 "Refused remote request" lines (GET '/', GET
+  '/documents', GET '/status/<id>', GET '/ui/', POST '/ingest/scan', POST
+  '/upload'); no question text, no password value, no tunnel host and no
+  non-loopback IPv4 address in app.log. Stops: cloudflared CTRL_BREAK ->
+  exit 0; staging launcher CTRL_BREAK -> uvicorn clean shutdown (all four
+  lines), launcher exit 0xC000013A. Per-file live fingerprint: only
+  logs/app.log changed; live API on 8000 untouched
+- Phase 13 Step C2 finding: uvicorn's CONSOLE access log (not app.log)
+  records the X-Forwarded-For address of every tunnel request as the client
+  (25 access lines with a non-loopback client in this run), because uvicorn
+  trusts proxy headers from 127.0.0.1 by default; the cloudflared logs hold
+  addresses too (5 per run, not identified). The scratch console and tunnel
+  logs were deleted without printing any address. Not changed in C2 (no
+  code change in scope); candidate for public mode: uvicorn --no-access-log
+  or --no-proxy-headers
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -883,10 +931,14 @@
   API), mobile browsers, prefers-reduced-motion; the live API still served
   .js as application/javascript until it is restarted (MIME fix is applied
   in create_app)
-- Phase 13 Step B2 layout fix (stacked documents list, no overflow past the
-  card) in a real browser: re-check by the user pending; Lock / session
-  lock after a server restart and the 10-minute poll limit not tried in a
-  browser
+- Phase 13 Step B2: Lock / session lock after a server restart and the
+  10-minute poll limit not tried in a browser (layout re-check done)
+- Phase 13 Step C2 not verified: Cloudflare's own origin timeout vs the
+  120 s LLM timeout (a 524 is expected for very slow answers; not tested);
+  the real Vercel origin (Step D; CORS was tested with the placeholder
+  https://example.vercel.app); a phone on a mobile network (user, optional);
+  the local-browser CSRF on POST /ingest/scan stays open; the per-minute
+  window is global, so one visitor can use up the limit for everyone
 - CSP meta tag in index.html (connect-src 'self' https://*.trycloudflare.com)
   not checked in a browser
 - Clean shutdown of the Step A staging run (stopped by killing the task)
@@ -1457,7 +1509,17 @@
   headers on every request), that a real tunnel request to /documents, /ui/
   and /ingest/scan gets 404, that /query and /health work, the CORS
   preflight from the real Vercel origin, and Cloudflare's own timeout vs the
-  120 s LLM timeout (524 expected for very slow answers)
+  120 s LLM timeout (524 expected for very slow answers). RESULT (Step C2,
+  2026-11-30): Host = tunnel host and 6 of the 8 proxy headers present
+  (REMOTE twice over); 404s, /query, /health, preflight (placeholder origin)
+  and the 3/min limit verified through a real tunnel; the real Vercel origin
+  (Step D) and the 524 timeout stay unverified
+- cloudflared is NOT on PATH in Claude Code sessions: call it by its full
+  path "C:\Program Files (x86)\cloudflared\cloudflared.exe" (version
+  2026.11.2). Quick tunnels: `tunnel --no-autoupdate --url
+  http://127.0.0.1:8001`; the https://<words>.trycloudflare.com URL appears
+  in its log output; stopped with Ctrl+C / CTRL_BREAK (exit 0). Never tunnel
+  the live API on 8000 until Step D decides how
 - Admin panel (Phase 13 Step B2, web/ only, no backend change): the right
   card shows controls only when resolveApiBase(...) === "" (page on
   127.0.0.1 / localhost), otherwise "Admin works only on the computer
@@ -1993,11 +2055,12 @@ Windows 11, PowerShell 5.1
 - Phase 14 adds: UI screenshots and a short demo in the README.
 
 ## Next precise task
-User: re-check the Step B2 layout fix in a browser on staging port 8001
-(next to the live API); restart the live API to load Step C1. Step B is
-complete when that check passes. The answer language rule is closed (FAIL,
-prompt unchanged); the regression baseline stays 20261129-172816. Next step
-(only when the user starts it): Phase 13 Step C2 (real Cloudflare quick
-tunnel; verify the list under "Step C2 must verify" in Key decisions), then
-Step D (Vercel). The local-browser CSRF on POST /ingest/scan stays open.
+User (optional): the phone test through a quick tunnel to staging (commands
+in the Step C2 report). Step B and Step C2 are complete. The answer
+language rule is closed (FAIL, prompt unchanged); the regression baseline
+stays 20261129-172816. Next step (only when the user starts it): Phase 13
+Step D (Vercel static deploy of web/ + the real origin in
+RAG_API_CORS_ORIGINS; decide how the live API is exposed and whether
+uvicorn runs with --no-access-log / --no-proxy-headers in public mode). The
+local-browser CSRF on POST /ingest/scan stays open.
 Phase 9 open items stay open.
