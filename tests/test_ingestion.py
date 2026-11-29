@@ -21,6 +21,7 @@ from rag_pipeline import ingestion
 from rag_pipeline.config import Settings
 from rag_pipeline.embeddings import EmbeddingError, embed_chunks
 from rag_pipeline.extraction import compute_file_doc_id
+from rag_pipeline.path_redaction import replace_paths
 from rag_pipeline.ingestion import (
     SKIP_ALREADY_INGESTED,
     SKIP_ATTEMPTS_EXHAUSTED,
@@ -493,7 +494,14 @@ def test_prepare_document_gets_the_context_chunk_values(
     monkeypatch.setattr(ingestion, "prepare_document", spy)
 
     assert ingest_document(pdfs["text"], context).outcome is IngestOutcome.DONE
-    assert seen == [{"chunk_size": CHUNK_SIZE, "chunk_overlap": CHUNK_OVERLAP}]
+    assert seen == [
+        {
+            "chunk_size": CHUNK_SIZE,
+            "chunk_overlap": CHUNK_OVERLAP,
+            "max_pdf_bytes": None,  # this fixture's context sets no PDF limits
+            "max_pdf_pages": None,
+        }
+    ]
     assert not hasattr(ingestion, "_preparation_settings")
 
 
@@ -585,7 +593,10 @@ def test_expected_failure_logs_one_line_without_traceback(
     assert "Traceback" not in caplog.text
     message = record.getMessage()
     assert (result.doc_id or "")[:12] in message and pdfs[kind].name in message
-    assert result.error_message is not None and message.endswith(result.error_message)
+    # The log keeps the full text; the stored/returned message has paths replaced by the name.
+    logged_error = message.split(f"failed on attempt {result.attempts}: ", 1)[1]
+    assert result.error_message == replace_paths(logged_error, pdfs[kind])
+    assert str(pdfs[kind].parent) not in result.error_message
 
 
 def test_unexpected_failure_logs_traceback(

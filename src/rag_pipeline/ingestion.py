@@ -14,6 +14,12 @@ continuing without a working register is unsafe.
 The Chroma replace always happens before ``mark_done``, so a document is never
 ``done`` without its chunks. No file is moved, renamed or deleted here.
 
+A failure's ``error_message`` is stored with the file's local paths replaced by
+its file name (:func:`rag_pipeline.path_redaction.replace_paths`); the log line
+keeps the full text. PDF size and page limits (``max_pdf_bytes`` /
+``max_pdf_pages``) are checked by extraction before any text is read; an
+over-limit file fails like any other and follows the normal retry/placement.
+
 :func:`build_ingest_context` is the only place that wires the real
 dependencies (status store, embedding model, collection) from settings.
 """
@@ -38,6 +44,7 @@ from rag_pipeline.embeddings import (
     model_dimension,
 )
 from rag_pipeline.extraction import PdfExtractionError, compute_file_doc_id
+from rag_pipeline.path_redaction import replace_paths
 from rag_pipeline.preparation import LOG_DOC_ID_CHARS, prepare_document, validate_chunk_values
 from rag_pipeline.status_db import (
     DocumentRecord,
@@ -95,6 +102,10 @@ class IngestContext:
     chunk_size: int
     chunk_overlap: int
     max_ingest_attempts: int
+    #: Largest PDF in bytes / most pages; ``None`` = no limit (build_ingest_context
+    #: always sets both from the settings).
+    max_pdf_bytes: int | None = None
+    max_pdf_pages: int | None = None
 
     def __post_init__(self) -> None:
         if not self.embedding_model_name.strip():
@@ -104,6 +115,12 @@ class IngestContext:
         validate_chunk_values(self.chunk_size, self.chunk_overlap)
         if self.max_ingest_attempts < 1:
             raise ValueError(f"max_ingest_attempts must be >= 1, got {self.max_ingest_attempts}")
+        for name in ("max_pdf_bytes", "max_pdf_pages"):
+            value = getattr(self, name)
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value < 1
+            ):
+                raise ValueError(f"{name} must be None or an int >= 1, got {value!r}")
 
 
 @dataclass(frozen=True)
@@ -188,6 +205,8 @@ def build_ingest_context(
         chunk_size=settings.chunk_size,
         chunk_overlap=settings.chunk_overlap,
         max_ingest_attempts=settings.max_ingest_attempts,
+        max_pdf_bytes=settings.max_pdf_bytes,
+        max_pdf_pages=settings.max_pdf_pages,
     )
 
 
@@ -205,7 +224,11 @@ def _skip_reason(record: DocumentRecord, max_attempts: int) -> str | None:
 def _process(path: Path, doc_id: str, context: IngestContext) -> tuple[IngestOutcome, int]:
     """prepare -> (needs_ocr | embed -> replace) -> final status; return outcome."""
     prepared = prepare_document(
-        path, chunk_size=context.chunk_size, chunk_overlap=context.chunk_overlap
+        path,
+        chunk_size=context.chunk_size,
+        chunk_overlap=context.chunk_overlap,
+        max_pdf_bytes=context.max_pdf_bytes,
+        max_pdf_pages=context.max_pdf_pages,
     )
     if prepared.doc_id != doc_id:
         raise IngestionError(
@@ -313,7 +336,8 @@ def ingest_document(path: Path, context: IngestContext) -> IngestResult:
                 message,
                 exc_info=not isinstance(exc, _EXPECTED_FAILURES),
             )
-            failed = context.store.mark_failed(doc_id, message)
+            # Stored without local paths (the log line above keeps the full text).
+            failed = context.store.mark_failed(doc_id, replace_paths(message, path))
             return result(
                 IngestOutcome.FAILED,
                 doc_id,

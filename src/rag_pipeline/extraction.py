@@ -8,6 +8,13 @@ extractable text; individual blank pages are reported but do not make the
 whole document ``needs_ocr``.
 
 Text is returned unmodified; cleaning and chunking happen in later steps.
+
+Optional limits, checked cheapest first and before any page text is read:
+``max_bytes`` via ``stat()`` (over -> :class:`PdfTooLargeError`, the file is
+not read), then ``max_pages`` from the opened document's page count (over ->
+:class:`PdfTooManyPagesError`, no page text is extracted). Both are
+:class:`PdfExtractionError` subclasses with fixed messages that contain no
+path and no file name.
 """
 
 from __future__ import annotations
@@ -24,6 +31,14 @@ logger = logging.getLogger(__name__)
 
 class PdfExtractionError(Exception):
     """Raised when a PDF cannot be read or its text cannot be extracted."""
+
+
+class PdfTooLargeError(PdfExtractionError):
+    """The file is larger than the allowed number of bytes (it was not read)."""
+
+
+class PdfTooManyPagesError(PdfExtractionError):
+    """The PDF has more pages than allowed (no page text was extracted)."""
 
 
 @dataclass(frozen=True)
@@ -95,13 +110,34 @@ def compute_file_doc_id(path: Path, chunk_size: int = 1_048_576) -> str:
     return digest.hexdigest()
 
 
-def extract_pdf(path: Path) -> ExtractedDocument:
+def _check_file_size(path: Path, max_bytes: int) -> None:
+    """Raise :class:`PdfTooLargeError` if the file is larger than ``max_bytes``."""
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        logger.error("Cannot read PDF file %s: %s", path, exc)
+        raise PdfExtractionError(f"Cannot read file {path}: {exc}") from exc
+    if size > max_bytes:
+        logger.error("PDF %s is %d bytes, over the limit of %d bytes", path, size, max_bytes)
+        raise PdfTooLargeError(f"file size {size} bytes exceeds the limit of {max_bytes} bytes")
+
+
+def extract_pdf(
+    path: Path, *, max_bytes: int | None = None, max_pages: int | None = None
+) -> ExtractedDocument:
     """Extract the raw text of every page of the PDF at ``path``.
 
+    ``max_bytes`` / ``max_pages`` (``None`` = no limit) are checked before
+    any page text is extracted; see the module docstring.
+
     Raises:
+        PdfTooLargeError: the file is larger than ``max_bytes`` (not read).
+        PdfTooManyPagesError: the PDF has more than ``max_pages`` pages.
         PdfExtractionError: if the file cannot be read, is empty, is not a
             valid PDF, is password-protected or has no pages.
     """
+    if max_bytes is not None:
+        _check_file_size(path, max_bytes)
     try:
         data = path.read_bytes()
     except OSError as exc:
@@ -109,7 +145,7 @@ def extract_pdf(path: Path) -> ExtractedDocument:
         raise PdfExtractionError(f"Cannot read file {path}: {exc}") from exc
 
     doc_id = compute_doc_id(data)
-    pages = _extract_pages(data, path)
+    pages = _extract_pages(data, path, max_pages)
 
     document = ExtractedDocument(doc_id=doc_id, filename=path.name, pages=pages)
     if document.needs_ocr:
@@ -140,8 +176,11 @@ def extract_pdf(path: Path) -> ExtractedDocument:
     return document
 
 
-def _extract_pages(data: bytes, path: Path) -> tuple[PageText, ...]:
-    """Open the PDF from ``data`` and return the text of each page."""
+def _extract_pages(data: bytes, path: Path, max_pages: int | None = None) -> tuple[PageText, ...]:
+    """Open the PDF from ``data`` and return the text of each page.
+
+    With ``max_pages``, the page count is checked before any page is read.
+    """
     try:
         pdf = pymupdf.open(stream=data, filetype="pdf")
     except pymupdf.FileDataError as exc:  # also covers EmptyFileError
@@ -155,6 +194,13 @@ def _extract_pages(data: bytes, path: Path) -> tuple[PageText, ...]:
         if pdf.page_count == 0:
             logger.error("PDF %s has no pages", path)
             raise PdfExtractionError(f"PDF {path} has no pages")
+        if max_pages is not None and pdf.page_count > max_pages:
+            logger.error(
+                "PDF %s has %d pages, over the limit of %d", path, pdf.page_count, max_pages
+            )
+            raise PdfTooManyPagesError(
+                f"{pdf.page_count} pages exceeds the limit of {max_pages}"
+            )
 
         pages: list[PageText] = []
         for index, page in enumerate(pdf):

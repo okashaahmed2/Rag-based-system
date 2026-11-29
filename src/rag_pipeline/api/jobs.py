@@ -36,6 +36,7 @@ from typing import Any, Protocol
 from rag_pipeline.config import Settings
 from rag_pipeline.inbox_ingestion import InboxRunReport
 from rag_pipeline.ingestion import IngestContext, IngestOutcome, IngestResult
+from rag_pipeline.path_redaction import replace_paths
 from rag_pipeline.status_db import StatusStoreError
 
 logger = logging.getLogger(__name__)
@@ -73,35 +74,6 @@ def _trim(text: str, limit: int = MAX_SUMMARY_ERROR_CHARS) -> str:
     return text.strip()[:limit]
 
 
-def _path_variants(path: Path) -> list[str]:
-    """Spellings of ``path`` and its folder to hide, longest first.
-
-    ``str(path)`` and its resolved form, plus their parent folders when those
-    are absolute (a relative parent such as ``.`` or ``inbox`` could match
-    ordinary words in the message).
-    """
-    variants = {str(path)}
-    parents = [path.parent]
-    try:
-        resolved = path.resolve()
-    except (OSError, RuntimeError) as exc:
-        logger.warning("Could not resolve %s for the job summary: %s", path.name, exc)
-    else:
-        variants.add(str(resolved))
-        parents.append(resolved.parent)
-    variants.update(str(parent) for parent in parents if parent.is_absolute())
-    variants.discard(path.name)
-    variants.discard("")
-    return sorted(variants, key=len, reverse=True)
-
-
-def _without_paths(text: str, path: Path) -> str:
-    """``text`` with every full path / folder spelling of ``path`` replaced by its file name."""
-    for variant in _path_variants(path):
-        text = text.replace(variant, path.name)
-    return text
-
-
 def _file_entry(result: IngestResult) -> dict[str, Any]:
     """``{filename, outcome, attempts}`` plus ``skip_reason``/``error`` when set.
 
@@ -116,7 +88,7 @@ def _file_entry(result: IngestResult) -> dict[str, Any]:
     if result.skip_reason is not None:
         entry["skip_reason"] = result.skip_reason
     if result.error_message is not None:
-        entry["error"] = _trim(_without_paths(result.error_message, result.path))
+        entry["error"] = _trim(replace_paths(result.error_message, result.path))
     return entry
 
 

@@ -127,12 +127,20 @@ def validate_chunk_values(chunk_size: int, chunk_overlap: int) -> None:
         )
 
 
-def prepare_document(pdf_path: Path, *, chunk_size: int, chunk_overlap: int) -> PreparedDocument:
+def prepare_document(
+    pdf_path: Path,
+    *,
+    chunk_size: int,
+    chunk_overlap: int,
+    max_pdf_bytes: int | None = None,
+    max_pdf_pages: int | None = None,
+) -> PreparedDocument:
     """Extract, clean and chunk one PDF and attach chunk metadata.
 
     ``chunk_size`` / ``chunk_overlap`` (characters) are checked with
     :func:`validate_chunk_values` (the same rules as ``Settings``) before the
-    PDF is read.
+    PDF is read. ``max_pdf_bytes`` / ``max_pdf_pages`` (``None`` = no limit)
+    are passed to :func:`extract_pdf`, which checks them before reading text.
 
     A document that needs OCR is returned normally with ``needs_ocr=True``
     and no chunks. Deterministic for the same file bytes, name and chunk
@@ -142,10 +150,10 @@ def prepare_document(pdf_path: Path, *, chunk_size: int, chunk_overlap: int) -> 
     Raises:
         ValueError: invalid chunk values (the PDF is not read).
         PdfExtractionError: unchanged from :func:`extract_pdf` (unreadable,
-            invalid, password-protected or empty PDF).
+            invalid, password-protected, empty, too large or too many pages).
     """
     validate_chunk_values(chunk_size, chunk_overlap)
-    extracted = extract_pdf(pdf_path)
+    extracted = extract_pdf(pdf_path, max_bytes=max_pdf_bytes, max_pages=max_pdf_pages)
     header_footer = remove_repeated_headers_footers(clean_pages(extracted.pages))
     page_chunks = chunk_pages(header_footer.pages, chunk_size, chunk_overlap)
     prepared = PreparedDocument(

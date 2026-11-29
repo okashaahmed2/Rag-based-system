@@ -48,6 +48,9 @@ MIN_QUERY_TOP_K = 1
 MAX_QUERY_TOP_K = 20
 #: Smallest allowed ``api_max_body_bytes`` setting.
 MIN_API_MAX_BODY_BYTES = 1024
+#: Smallest allowed ``max_pdf_bytes`` / ``max_pdf_pages`` settings.
+MIN_MAX_PDF_BYTES = 1024
+MIN_MAX_PDF_PAGES = 1
 
 
 class Settings(BaseSettings):
@@ -90,6 +93,10 @@ class Settings(BaseSettings):
     status_db_path: Path = Path("data/status.db")
     #: Failed documents are retried until they have this many attempts.
     max_ingest_attempts: int = 3
+    #: Largest PDF ingested, in bytes (50 MiB); larger -> failed, file not read.
+    max_pdf_bytes: int = 52_428_800
+    #: Most pages a PDF may have; more -> failed, no page text extracted.
+    max_pdf_pages: int = 500
     #: Base URL of the local Ollama server (stored without a trailing slash).
     #: 127.0.0.1, not localhost: on Windows localhost resolves to ::1 first while
     #: Ollama listens on IPv4 only, measured at ~2.2 s extra per new connection.
@@ -151,6 +158,22 @@ class Settings(BaseSettings):
         """Require ``max_ingest_attempts >= 1``."""
         if value < 1:
             raise ValueError(f"RAG_MAX_INGEST_ATTEMPTS must be >= 1, got {value}")
+        return value
+
+    @field_validator("max_pdf_bytes")
+    @classmethod
+    def _check_max_pdf_bytes(cls, value: int) -> int:
+        """Require ``max_pdf_bytes >= MIN_MAX_PDF_BYTES``."""
+        if value < MIN_MAX_PDF_BYTES:
+            raise ValueError(f"RAG_MAX_PDF_BYTES must be >= {MIN_MAX_PDF_BYTES}, got {value}")
+        return value
+
+    @field_validator("max_pdf_pages")
+    @classmethod
+    def _check_max_pdf_pages(cls, value: int) -> int:
+        """Require ``max_pdf_pages >= MIN_MAX_PDF_PAGES``."""
+        if value < MIN_MAX_PDF_PAGES:
+            raise ValueError(f"RAG_MAX_PDF_PAGES must be >= {MIN_MAX_PDF_PAGES}, got {value}")
         return value
 
     @field_validator("ollama_base_url")
