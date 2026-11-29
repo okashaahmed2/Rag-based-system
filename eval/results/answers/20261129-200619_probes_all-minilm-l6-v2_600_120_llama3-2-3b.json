@@ -1,0 +1,502 @@
+{
+  "run": {
+    "stamp": "20261129-200619",
+    "kind": "probes, Phase 13 attempt 2 (English post-check + one retry)",
+    "git": {
+      "commit": "cc1d3765ae383bda852499a9a4e3c669568f2314",
+      "dirty": true
+    },
+    "config": "all-minilm-l6-v2_600_120",
+    "store_copy": "data/eval/answer_runs/20261129-200619_probes/store",
+    "ollama_version": "0.40.19",
+    "llm_model": "llama3.2:3b",
+    "temperature": 0.0,
+    "top_k": 5,
+    "num_predict": 256
+  },
+  "probes": [
+    {
+      "id": "P1",
+      "question": "how we use svm",
+      "error": null,
+      "language_retried": true,
+      "retry_answer_used": true,
+      "first": {
+        "status": "answered",
+        "answer": "SVM ko use karne ke liye, sabse pehle data ko train karna hota hai, jismein decision boundary ko find karna hota hai. Iske baad, SVM ko test data par apply kiya jata hai aur predictions kiye jate hain [S2][S3].",
+        "roman_urdu_hits": [
+          "ko",
+          "ke",
+          "liye",
+          "ko",
+          "karna",
+          "hota",
+          "hai",
+          "ko",
+          "karna",
+          "hota",
+          "hai",
+          "ko",
+          "jata",
+          "hai",
+          "aur",
+          "hain"
+        ],
+        "roman_urdu": true,
+        "cited": [
+          {
+            "source_number": 2,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 1,
+            "text": "📘 SVM, KNN & K-MEANS — Complete ML\nNotes\n\nPART 1 — SVM\n1. SVM kya hai?\nSVM = Support Vector Machine\nSVM ek supervised machine learning algorithm hai.\nIska main purpose classification mein:\nDifferent classes ke darmiyan aisi boundary find karna jo classes ke points se\nmaximum possible distance par ho.\nIs distance ko margin kehte hain.\nExample\nSuppose:\n|\n|\n|\nBeech ki line:\nDecision Boundary\nSVM sirf koi bhi boundary nahi banata."
+          },
+          {
+            "source_number": 3,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 7,
+            "text": "8. Kernel\nAgar data straight line se separate nahi ho sakta:\n\nSVM kernel trick use kar sakta hai.\nKernel implicitly data ko higher-dimensional feature space mein represent karne mein help\nkarta hai, jahan separation possible ho sakti hai.\nCommon kernels:\n• Linear\n• Polynomial\n• RBF\n• Sigmoid\nMost commonly discussed:\nRBF = Radial Basis Function\n\n9. SVM Scaling\nSVM mein feature scaling important hai, especially distance/margin/kernel based\nsituations mein.\nExample:\nAge: 20 → 60\nSalary: 20,000 → 500,000\nSalary ka numerical scale bohat bada hai.\nStandardScaler:"
+          }
+        ],
+        "completion_tokens": 68,
+        "total_seconds": 1.4031659,
+        "truncated": false
+      },
+      "retry_call": {
+        "status": "answered",
+        "answer": "To use SVM, you need to follow these steps: \n1. Choose your dataset and preprocess it if necessary [S2][S3].\n2. Split your dataset into training and testing sets [S2].\n3. Select a suitable kernel (e.g., RBF) and a suitable gamma value [S3].\n4. Train the SVM model using the training set [S2].\n5. Use the trained model to make predictions on the testing set [S2].\n6. Evaluate the performance of the model using metrics such as accuracy, precision, and recall [S4].\n7. Visualize the results using a confusion matrix [S4][S5].",
+        "completion_tokens": 136,
+        "total_seconds": 1.4964183,
+        "truncated": false
+      },
+      "final": {
+        "status": "answered",
+        "answer": "To use SVM, you need to follow these steps: \n1. Choose your dataset and preprocess it if necessary [S2][S3].\n2. Split your dataset into training and testing sets [S2].\n3. Select a suitable kernel (e.g., RBF) and a suitable gamma value [S3].\n4. Train the SVM model using the training set [S2].\n5. Use the trained model to make predictions on the testing set [S2].\n6. Evaluate the performance of the model using metrics such as accuracy, precision, and recall [S4].\n7. Visualize the results using a confusion matrix [S4][S5].",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 2,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 1,
+            "text": "📘 SVM, KNN & K-MEANS — Complete ML\nNotes\n\nPART 1 — SVM\n1. SVM kya hai?\nSVM = Support Vector Machine\nSVM ek supervised machine learning algorithm hai.\nIska main purpose classification mein:\nDifferent classes ke darmiyan aisi boundary find karna jo classes ke points se\nmaximum possible distance par ho.\nIs distance ko margin kehte hain.\nExample\nSuppose:\n|\n|\n|\nBeech ki line:\nDecision Boundary\nSVM sirf koi bhi boundary nahi banata."
+          },
+          {
+            "source_number": 3,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 7,
+            "text": "8. Kernel\nAgar data straight line se separate nahi ho sakta:\n\nSVM kernel trick use kar sakta hai.\nKernel implicitly data ko higher-dimensional feature space mein represent karne mein help\nkarta hai, jahan separation possible ho sakti hai.\nCommon kernels:\n• Linear\n• Polynomial\n• RBF\n• Sigmoid\nMost commonly discussed:\nRBF = Radial Basis Function\n\n9. SVM Scaling\nSVM mein feature scaling important hai, especially distance/margin/kernel based\nsituations mein.\nExample:\nAge: 20 → 60\nSalary: 20,000 → 500,000\nSalary ka numerical scale bohat bada hai.\nStandardScaler:"
+          },
+          {
+            "source_number": 4,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 29,
+            "text": "• Silhouette Score\n• Adjusted Rand Index — jab ground-truth labels available hon\n• NMI — jab ground-truth labels available hon\n\nPART 5 — CONFUSION MATRIX\n38. Confusion Matrix kis algorithm mein?\nImportant:\nAlgorithm\nType\nClassification?\nConfusion Matrix\nSVM\nSupervised\nYes\n\nKNN\nSupervised\nYes"
+          },
+          {
+            "source_number": 5,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 31,
+            "text": "↓\nLook at their labels\n↓\nVote / Average\n↓\nPrediction\nK-Means\nData\n↓\nChoose K CLUSTERS\n↓\nCreate centroids\n↓\nFind nearest CENTROID\n↓\nAssign points\n↓\nRecalculate means\n↓\nRepeat\n↓\nClusters\nOne-line difference 🧠\nKNN nearest labeled points ko dekhta hai.\nK-Means nearest centroid ko dekhta hai.\n\nPART 8 — SVM vs KNN vs K-MEANS\nVISUALIZATION"
+          }
+        ],
+        "invalid_citations": [],
+        "truncated": false,
+        "thinking_leaked": false,
+        "completion_tokens": 204,
+        "total_seconds": 2.8995842
+      },
+      "wall_seconds": 3.305190199998833
+    },
+    {
+      "id": "P2",
+      "question": "what is k in knn",
+      "error": null,
+      "language_retried": false,
+      "retry_answer_used": false,
+      "first": {
+        "status": "answered",
+        "answer": "K = number of nearest neighbors [S4][S5].",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 4,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 10,
+            "text": "PART 2 — KNN\n12. KNN kya hai?\nKNN = K-Nearest Neighbors\nKNN ek supervised learning algorithm hai.\nBasic idea:\nNaye point ke K nearest labeled points dekho aur unke basis par prediction karo.\n\nVisualization\n\n← New point\n\nAgar:\nK = 3\naur nearest 3 neighbors:\n\nhain, to prediction:\nClass"
+          },
+          {
+            "source_number": 5,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 11,
+            "text": "13. KNN mein K kya hai?\nK = number of nearest neighbors.\nExample:\nK = 3\n→ 3 nearest points dekho.\nK = 5\n→ 5 nearest points dekho.\nSmall K\nK = 1\nVery local decision.\nNoise se easily affect ho sakta hai.\nPotential:\nOverfitting\nLarge K\nDecision smoother ho sakta hai.\nLekin agar K bohat large ho:\nUnderfitting ka risk.\n\n14. KNN ka analogy\nImagine tum university mein naye student ho."
+          }
+        ],
+        "completion_tokens": 14,
+        "total_seconds": 0.4899283,
+        "truncated": false
+      },
+      "retry_call": null,
+      "final": {
+        "status": "answered",
+        "answer": "K = number of nearest neighbors [S4][S5].",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 4,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 10,
+            "text": "PART 2 — KNN\n12. KNN kya hai?\nKNN = K-Nearest Neighbors\nKNN ek supervised learning algorithm hai.\nBasic idea:\nNaye point ke K nearest labeled points dekho aur unke basis par prediction karo.\n\nVisualization\n\n← New point\n\nAgar:\nK = 3\naur nearest 3 neighbors:\n\nhain, to prediction:\nClass"
+          },
+          {
+            "source_number": 5,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 11,
+            "text": "13. KNN mein K kya hai?\nK = number of nearest neighbors.\nExample:\nK = 3\n→ 3 nearest points dekho.\nK = 5\n→ 5 nearest points dekho.\nSmall K\nK = 1\nVery local decision.\nNoise se easily affect ho sakta hai.\nPotential:\nOverfitting\nLarge K\nDecision smoother ho sakta hai.\nLekin agar K bohat large ho:\nUnderfitting ka risk.\n\n14. KNN ka analogy\nImagine tum university mein naye student ho."
+          }
+        ],
+        "invalid_citations": [],
+        "truncated": false,
+        "thinking_leaked": false,
+        "completion_tokens": 14,
+        "total_seconds": 0.4899283
+      },
+      "wall_seconds": 0.713168799999039
+    },
+    {
+      "id": "P3",
+      "question": "how does k-means choose the clusters",
+      "error": null,
+      "language_retried": false,
+      "retry_answer_used": false,
+      "first": {
+        "status": "answered",
+        "answer": "K-Means chooses clusters by finding the centroid of each cluster, which is the mean of all points in that cluster, and then assigning each point to the nearest centroid [S1][S5].",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 1,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 17,
+            "text": "means:\nCluster 1\nCluster 2\nCluster 3\nKNN vs K-Means\nYe bohat important distinction hai:\nKNN:\nK = nearest neighbors\n\nK-Means:\nK = number of clusters\n\n23. K-Means ka complete algorithm\nDATA\n↓\nChoose number K\n↓\nInitialize centroids\n↓\nCalculate distance of points\nfrom every centroid\n↓\nAssign each point to\nnearest centroid\n↓\nCalculate mean of each cluster\n↓\nMove centroids\n↓\nCheck convergence\n↙ ↘\nNo Yes"
+          },
+          {
+            "source_number": 5,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 16,
+            "text": "Unsupervised learning algorithm\nhai.\nIska purpose:\nSimilar data points ko groups/clusters mein divide karna.\nYahan labels pehle se available nahi hote.\n\nExample\nCustomer data:\nAge\nIncome\nSpending Score\nK-Means discover kar sakta hai:\nCluster 1 → low income customers\nCluster 2 → medium income customers\nCluster 3 → high income customers\nImportant:\nYe labels algorithm ko pehle se nahi diye gaye.\n\n22. K-Means mein K kya hai?\nYahan:\nK = number of clusters\nExample:\nK = 3"
+          }
+        ],
+        "completion_tokens": 42,
+        "total_seconds": 0.6877846,
+        "truncated": false
+      },
+      "retry_call": null,
+      "final": {
+        "status": "answered",
+        "answer": "K-Means chooses clusters by finding the centroid of each cluster, which is the mean of all points in that cluster, and then assigning each point to the nearest centroid [S1][S5].",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 1,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 17,
+            "text": "means:\nCluster 1\nCluster 2\nCluster 3\nKNN vs K-Means\nYe bohat important distinction hai:\nKNN:\nK = nearest neighbors\n\nK-Means:\nK = number of clusters\n\n23. K-Means ka complete algorithm\nDATA\n↓\nChoose number K\n↓\nInitialize centroids\n↓\nCalculate distance of points\nfrom every centroid\n↓\nAssign each point to\nnearest centroid\n↓\nCalculate mean of each cluster\n↓\nMove centroids\n↓\nCheck convergence\n↙ ↘\nNo Yes"
+          },
+          {
+            "source_number": 5,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 16,
+            "text": "Unsupervised learning algorithm\nhai.\nIska purpose:\nSimilar data points ko groups/clusters mein divide karna.\nYahan labels pehle se available nahi hote.\n\nExample\nCustomer data:\nAge\nIncome\nSpending Score\nK-Means discover kar sakta hai:\nCluster 1 → low income customers\nCluster 2 → medium income customers\nCluster 3 → high income customers\nImportant:\nYe labels algorithm ko pehle se nahi diye gaye.\n\n22. K-Means mein K kya hai?\nYahan:\nK = number of clusters\nExample:\nK = 3"
+          }
+        ],
+        "invalid_citations": [],
+        "truncated": false,
+        "thinking_leaked": false,
+        "completion_tokens": 42,
+        "total_seconds": 0.6877846
+      },
+      "wall_seconds": 0.8948250000012195
+    },
+    {
+      "id": "N1",
+      "question": "how does svm work",
+      "error": null,
+      "language_retried": true,
+      "retry_answer_used": false,
+      "first": {
+        "status": "answered",
+        "answer": "SVM ek supervised machine learning algorithm hai jo classification mein different classes ke darmiyan aisi boundary find karta hai jo classes ke points se maximum possible distance par ho [S3][S1]. Is distance ko margin kehte hain. SVM sirf koi bhi boundary nahi banata, lekin maximum-margin decision boundary find karta hai [S1].",
+        "roman_urdu_hits": [
+          "hai",
+          "mein",
+          "ke",
+          "hai",
+          "ke",
+          "ko",
+          "hain",
+          "nahi",
+          "hai"
+        ],
+        "roman_urdu": true,
+        "cited": [
+          {
+            "source_number": 1,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 32,
+            "text": "PART 9 — Important Interview Questions\n🔥\nSVM\nQ1. SVM supervised hai ya unsupervised?\nSupervised.\nQ2. SVM ka main goal?\nMaximum-margin decision boundary find karna.\nQ3. Support vectors?\nBoundary ke nearest important training points.\nQ4. C kya karta hai?\nMargin violations/training errors ki penalty control karta hai.\nQ5. Gamma?\nRBF kernel mein individual point ke influence ki locality control karta hai.\nQ6. Kernel trick?\nNonlinear patterns ko higher-dimensional feature space mein implicitly represent\nkarke separation possible banana.\nQ7. Scaling kyun?"
+          },
+          {
+            "source_number": 3,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 1,
+            "text": "📘 SVM, KNN & K-MEANS — Complete ML\nNotes\n\nPART 1 — SVM\n1. SVM kya hai?\nSVM = Support Vector Machine\nSVM ek supervised machine learning algorithm hai.\nIska main purpose classification mein:\nDifferent classes ke darmiyan aisi boundary find karna jo classes ke points se\nmaximum possible distance par ho.\nIs distance ko margin kehte hain.\nExample\nSuppose:\n|\n|\n|\nBeech ki line:\nDecision Boundary\nSVM sirf koi bhi boundary nahi banata."
+          }
+        ],
+        "completion_tokens": 77,
+        "total_seconds": 1.1663678,
+        "truncated": false
+      },
+      "retry_call": {
+        "status": "bad_citations",
+        "answer": "SVM works by finding the maximum-margin decision boundary between classes in a high-dimensional feature space, where the boundary is defined by the nearest training points to the decision boundary [S3][S6]. This is achieved through the kernel trick, which implicitly represents non-linear patterns in a higher-dimensional space, allowing for separation between classes [S6]. The goal is to maximize the distance between classes, which is known as the margin [S3][S5].",
+        "completion_tokens": 93,
+        "total_seconds": 1.0336909,
+        "truncated": false
+      },
+      "final": {
+        "status": "answered",
+        "answer": "SVM ek supervised machine learning algorithm hai jo classification mein different classes ke darmiyan aisi boundary find karta hai jo classes ke points se maximum possible distance par ho [S3][S1]. Is distance ko margin kehte hain. SVM sirf koi bhi boundary nahi banata, lekin maximum-margin decision boundary find karta hai [S1].",
+        "roman_urdu_hits": [
+          "hai",
+          "mein",
+          "ke",
+          "hai",
+          "ke",
+          "ko",
+          "hain",
+          "nahi",
+          "hai"
+        ],
+        "roman_urdu": true,
+        "cited": [
+          {
+            "source_number": 1,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 32,
+            "text": "PART 9 — Important Interview Questions\n🔥\nSVM\nQ1. SVM supervised hai ya unsupervised?\nSupervised.\nQ2. SVM ka main goal?\nMaximum-margin decision boundary find karna.\nQ3. Support vectors?\nBoundary ke nearest important training points.\nQ4. C kya karta hai?\nMargin violations/training errors ki penalty control karta hai.\nQ5. Gamma?\nRBF kernel mein individual point ke influence ki locality control karta hai.\nQ6. Kernel trick?\nNonlinear patterns ko higher-dimensional feature space mein implicitly represent\nkarke separation possible banana.\nQ7. Scaling kyun?"
+          },
+          {
+            "source_number": 3,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 1,
+            "text": "📘 SVM, KNN & K-MEANS — Complete ML\nNotes\n\nPART 1 — SVM\n1. SVM kya hai?\nSVM = Support Vector Machine\nSVM ek supervised machine learning algorithm hai.\nIska main purpose classification mein:\nDifferent classes ke darmiyan aisi boundary find karna jo classes ke points se\nmaximum possible distance par ho.\nIs distance ko margin kehte hain.\nExample\nSuppose:\n|\n|\n|\nBeech ki line:\nDecision Boundary\nSVM sirf koi bhi boundary nahi banata."
+          }
+        ],
+        "invalid_citations": [],
+        "truncated": false,
+        "thinking_leaked": false,
+        "completion_tokens": 170,
+        "total_seconds": 2.2000587
+      },
+      "wall_seconds": 2.5652914000002056
+    },
+    {
+      "id": "N2",
+      "question": "what is the role of the kernel in svm",
+      "error": null,
+      "language_retried": false,
+      "retry_answer_used": false,
+      "first": {
+        "status": "answered",
+        "answer": "The kernel in SVM implicitly represents data in a higher-dimensional feature space, where separation is possible, and helps in finding the maximum-margin decision boundary [S1][S2]. The most commonly discussed kernel is the Radial Basis Function (RBF) kernel, which controls the locality of individual points in the feature space [S1]. This allows for the separation of non-linear patterns [S2].",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 1,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 7,
+            "text": "8. Kernel\nAgar data straight line se separate nahi ho sakta:\n\nSVM kernel trick use kar sakta hai.\nKernel implicitly data ko higher-dimensional feature space mein represent karne mein help\nkarta hai, jahan separation possible ho sakti hai.\nCommon kernels:\n• Linear\n• Polynomial\n• RBF\n• Sigmoid\nMost commonly discussed:\nRBF = Radial Basis Function\n\n9. SVM Scaling\nSVM mein feature scaling important hai, especially distance/margin/kernel based\nsituations mein.\nExample:\nAge: 20 → 60\nSalary: 20,000 → 500,000\nSalary ka numerical scale bohat bada hai.\nStandardScaler:"
+          },
+          {
+            "source_number": 2,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 32,
+            "text": "PART 9 — Important Interview Questions\n🔥\nSVM\nQ1. SVM supervised hai ya unsupervised?\nSupervised.\nQ2. SVM ka main goal?\nMaximum-margin decision boundary find karna.\nQ3. Support vectors?\nBoundary ke nearest important training points.\nQ4. C kya karta hai?\nMargin violations/training errors ki penalty control karta hai.\nQ5. Gamma?\nRBF kernel mein individual point ke influence ki locality control karta hai.\nQ6. Kernel trick?\nNonlinear patterns ko higher-dimensional feature space mein implicitly represent\nkarke separation possible banana.\nQ7. Scaling kyun?"
+          }
+        ],
+        "completion_tokens": 81,
+        "total_seconds": 1.2592061,
+        "truncated": false
+      },
+      "retry_call": null,
+      "final": {
+        "status": "answered",
+        "answer": "The kernel in SVM implicitly represents data in a higher-dimensional feature space, where separation is possible, and helps in finding the maximum-margin decision boundary [S1][S2]. The most commonly discussed kernel is the Radial Basis Function (RBF) kernel, which controls the locality of individual points in the feature space [S1]. This allows for the separation of non-linear patterns [S2].",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 1,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 7,
+            "text": "8. Kernel\nAgar data straight line se separate nahi ho sakta:\n\nSVM kernel trick use kar sakta hai.\nKernel implicitly data ko higher-dimensional feature space mein represent karne mein help\nkarta hai, jahan separation possible ho sakti hai.\nCommon kernels:\n• Linear\n• Polynomial\n• RBF\n• Sigmoid\nMost commonly discussed:\nRBF = Radial Basis Function\n\n9. SVM Scaling\nSVM mein feature scaling important hai, especially distance/margin/kernel based\nsituations mein.\nExample:\nAge: 20 → 60\nSalary: 20,000 → 500,000\nSalary ka numerical scale bohat bada hai.\nStandardScaler:"
+          },
+          {
+            "source_number": 2,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 32,
+            "text": "PART 9 — Important Interview Questions\n🔥\nSVM\nQ1. SVM supervised hai ya unsupervised?\nSupervised.\nQ2. SVM ka main goal?\nMaximum-margin decision boundary find karna.\nQ3. Support vectors?\nBoundary ke nearest important training points.\nQ4. C kya karta hai?\nMargin violations/training errors ki penalty control karta hai.\nQ5. Gamma?\nRBF kernel mein individual point ke influence ki locality control karta hai.\nQ6. Kernel trick?\nNonlinear patterns ko higher-dimensional feature space mein implicitly represent\nkarke separation possible banana.\nQ7. Scaling kyun?"
+          }
+        ],
+        "invalid_citations": [],
+        "truncated": false,
+        "thinking_leaked": false,
+        "completion_tokens": 81,
+        "total_seconds": 1.2592061
+      },
+      "wall_seconds": 1.4956655999994837
+    },
+    {
+      "id": "N3",
+      "question": "how is the value of k chosen in knn",
+      "error": null,
+      "language_retried": false,
+      "retry_answer_used": false,
+      "first": {
+        "status": "answered",
+        "answer": "The value of K in KNN is chosen based on the number of nearest neighbors to consider for the prediction. [S5][S5]",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 5,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 11,
+            "text": "13. KNN mein K kya hai?\nK = number of nearest neighbors.\nExample:\nK = 3\n→ 3 nearest points dekho.\nK = 5\n→ 5 nearest points dekho.\nSmall K\nK = 1\nVery local decision.\nNoise se easily affect ho sakta hai.\nPotential:\nOverfitting\nLarge K\nDecision smoother ho sakta hai.\nLekin agar K bohat large ho:\nUnderfitting ka risk.\n\n14. KNN ka analogy\nImagine tum university mein naye student ho."
+          }
+        ],
+        "completion_tokens": 30,
+        "total_seconds": 0.6561107,
+        "truncated": false
+      },
+      "retry_call": null,
+      "final": {
+        "status": "answered",
+        "answer": "The value of K in KNN is chosen based on the number of nearest neighbors to consider for the prediction. [S5][S5]",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 5,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 11,
+            "text": "13. KNN mein K kya hai?\nK = number of nearest neighbors.\nExample:\nK = 3\n→ 3 nearest points dekho.\nK = 5\n→ 5 nearest points dekho.\nSmall K\nK = 1\nVery local decision.\nNoise se easily affect ho sakta hai.\nPotential:\nOverfitting\nLarge K\nDecision smoother ho sakta hai.\nLekin agar K bohat large ho:\nUnderfitting ka risk.\n\n14. KNN ka analogy\nImagine tum university mein naye student ho."
+          }
+        ],
+        "invalid_citations": [],
+        "truncated": false,
+        "thinking_leaked": false,
+        "completion_tokens": 30,
+        "total_seconds": 0.6561107
+      },
+      "wall_seconds": 0.8912132000004931
+    },
+    {
+      "id": "N4",
+      "question": "what are the steps of k-means",
+      "error": null,
+      "language_retried": false,
+      "retry_answer_used": false,
+      "first": {
+        "status": "no_citations",
+        "answer": "K-Means ka complete algorithm hai:\n1. Choose number K\n2. Initialize centroids\n3. Calculate distance of points from every centroid\n4. Assign each point to nearest centroid\n5. Calculate mean of each cluster\n6. Move centroids\n7. Check convergence",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [],
+        "completion_tokens": 57,
+        "total_seconds": 0.8433715,
+        "truncated": false
+      },
+      "retry_call": null,
+      "final": {
+        "status": "no_citations",
+        "answer": "K-Means ka complete algorithm hai:\n1. Choose number K\n2. Initialize centroids\n3. Calculate distance of points from every centroid\n4. Assign each point to nearest centroid\n5. Calculate mean of each cluster\n6. Move centroids\n7. Check convergence",
+        "roman_urdu_hits": [],
+        "roman_urdu": false,
+        "cited": [],
+        "invalid_citations": [],
+        "truncated": false,
+        "thinking_leaked": false,
+        "completion_tokens": 57,
+        "total_seconds": 0.8433715
+      },
+      "wall_seconds": 1.0755274000002828
+    },
+    {
+      "id": "N5",
+      "question": "SVM kya hai?",
+      "error": null,
+      "language_retried": false,
+      "retry_answer_used": false,
+      "first": {
+        "status": "answered",
+        "answer": "SVM ek supervised machine learning algorithm hai. [S1][S2]",
+        "roman_urdu_hits": [
+          "hai"
+        ],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 1,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 1,
+            "text": "📘 SVM, KNN & K-MEANS — Complete ML\nNotes\n\nPART 1 — SVM\n1. SVM kya hai?\nSVM = Support Vector Machine\nSVM ek supervised machine learning algorithm hai.\nIska main purpose classification mein:\nDifferent classes ke darmiyan aisi boundary find karna jo classes ke points se\nmaximum possible distance par ho.\nIs distance ko margin kehte hain.\nExample\nSuppose:\n|\n|\n|\nBeech ki line:\nDecision Boundary\nSVM sirf koi bhi boundary nahi banata."
+          },
+          {
+            "source_number": 2,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 32,
+            "text": "PART 9 — Important Interview Questions\n🔥\nSVM\nQ1. SVM supervised hai ya unsupervised?\nSupervised.\nQ2. SVM ka main goal?\nMaximum-margin decision boundary find karna.\nQ3. Support vectors?\nBoundary ke nearest important training points.\nQ4. C kya karta hai?\nMargin violations/training errors ki penalty control karta hai.\nQ5. Gamma?\nRBF kernel mein individual point ke influence ki locality control karta hai.\nQ6. Kernel trick?\nNonlinear patterns ko higher-dimensional feature space mein implicitly represent\nkarke separation possible banana.\nQ7. Scaling kyun?"
+          }
+        ],
+        "completion_tokens": 17,
+        "total_seconds": 0.5977747,
+        "truncated": false
+      },
+      "retry_call": null,
+      "final": {
+        "status": "answered",
+        "answer": "SVM ek supervised machine learning algorithm hai. [S1][S2]",
+        "roman_urdu_hits": [
+          "hai"
+        ],
+        "roman_urdu": false,
+        "cited": [
+          {
+            "source_number": 1,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 1,
+            "text": "📘 SVM, KNN & K-MEANS — Complete ML\nNotes\n\nPART 1 — SVM\n1. SVM kya hai?\nSVM = Support Vector Machine\nSVM ek supervised machine learning algorithm hai.\nIska main purpose classification mein:\nDifferent classes ke darmiyan aisi boundary find karna jo classes ke points se\nmaximum possible distance par ho.\nIs distance ko margin kehte hain.\nExample\nSuppose:\n|\n|\n|\nBeech ki line:\nDecision Boundary\nSVM sirf koi bhi boundary nahi banata."
+          },
+          {
+            "source_number": 2,
+            "filename": "SVM,K-mean,KNN.pdf",
+            "page": 32,
+            "text": "PART 9 — Important Interview Questions\n🔥\nSVM\nQ1. SVM supervised hai ya unsupervised?\nSupervised.\nQ2. SVM ka main goal?\nMaximum-margin decision boundary find karna.\nQ3. Support vectors?\nBoundary ke nearest important training points.\nQ4. C kya karta hai?\nMargin violations/training errors ki penalty control karta hai.\nQ5. Gamma?\nRBF kernel mein individual point ke influence ki locality control karta hai.\nQ6. Kernel trick?\nNonlinear patterns ko higher-dimensional feature space mein implicitly represent\nkarke separation possible banana.\nQ7. Scaling kyun?"
+          }
+        ],
+        "invalid_citations": [],
+        "truncated": false,
+        "thinking_leaked": false,
+        "completion_tokens": 17,
+        "total_seconds": 0.5977747
+      },
+      "wall_seconds": 0.8050448000012693
+    }
+  ]
+}

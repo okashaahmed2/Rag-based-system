@@ -102,6 +102,9 @@
 - Phase 13 Step B1 (monochrome editorial redesign, Enter to send, voice
   input, citation markers, MIME fix): COMPLETE (2026-11-29), browser check by
   the user pending. Step B split: B1 (this), B2 admin panel (planned)
+- Phase 13 English post-check + one retry (attempt 2, pre-registered
+  cc1d376): FAIL on conditions 2 and 4 (2026-11-29); code restored. Language
+  attempts are CLOSED for llama3.2:3b
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -686,6 +689,17 @@
 - Coverage (Phase 13 Step B1, Phase 11 command): lines 98.29% (3336/3394),
   branches 96.09% (738/768); api/app.py 100%
 - 1911 pytest tests passing; 47 node tests passing
+- Phase 13 English post-check attempt (code later restored): golden run
+  20261129-200531 identical to 20261129-172816 on 15/15 (outcomes, cited
+  pages, completion tokens, answer texts; no retry); probes 20261129-200619:
+  P1 retried and the retry used (first 16 hits -> final 0 hits, cites p.1,
+  p.7, p.29, p.31; hand label UNFAITHFUL), N1 retried but the retry was
+  bad_citations (S6 of 5 sources) -> first answer kept (9 hits), P2, P3, N2,
+  N3 English without retry, N4 no_citations (2 hits, not retried), N5 Roman
+  Urdu with 1 hit (not flagged); P1 retry cost 2.90 s total vs ~0.5-1.3 s per
+  probe without retry; the retry code had 1942 pytest tests passing (incl.
+  tests/test_english_retry.py, deleted with the restore). Live data per-file
+  fingerprint identical before/after (23 entries)
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -944,6 +958,13 @@
   eval/results/answers/20261129-192936_probes_all-minilm-l6-v2_600_120_llama3-2-3b.json
   (P1-P4 incl. answer text; made by a scratchpad script that uses
   run_answer_eval.copy_store / check_copied_manifest + answer_question)
+- eval/results/answers/20261129-200531_all-minilm-l6-v2_600_120_llama3-2-3b.json
+  (attempt 2, golden) and
+  eval/results/answers/20261129-200619_probes_all-minilm-l6-v2_600_120_llama3-2-3b.json
+  (attempt 2, 8 probes: first, retry and final answers, flags, citations and
+  the cited source texts; made by a scratchpad script; the retry code that
+  produced them was restored away, so these files hold fields such as
+  language_retried that the current code does not produce)
 
 ## Key decisions
 - Python 3.11 only; n8n 2.14.2 via npm -> FastAPI URL from n8n:
@@ -1509,6 +1530,30 @@
   Reported, not conditions: how many probes retried, first vs final answer
   texts, extra latency of retries, citations before/after.
   FAIL -> restore all code, keep results + docs, no rewording.
+  RESULT (2026-11-29): FAIL on conditions 2 and 4. Golden run 20261129-200531
+  + probes 20261129-200619 (llama3.2:3b, GPU, top_k 5, temperature 0, git
+  cc1d376 dirty = the uncommitted retry code). (1) PASS: golden outcomes,
+  citations, tokens and answer texts identical to 20261129-172816 on 15/15,
+  language_retried false on 15/15. (2) FAIL: N4 "what are the steps of
+  k-means" ended no_citations (= invalid); errors and truncated 0. (3) PASS:
+  7/8 final probe answers not flagged (N1 still flagged). (4) FAIL: P1 was the
+  only answer produced by the retry; hand label by mentor + user: P1 =
+  UNFAITHFUL (the retried answer adds a train/test split, gamma and
+  accuracy/precision/recall; none of these are in the cited pages 1, 7, 29,
+  31). All code and tests restored to cc1d376 (language.py and
+  tests/test_english_retry.py deleted); only results + docs committed.
+  Main finding: an instruction to restate Roman Urdu facts in English made
+  the 3B model add outside knowledge; a faithful Roman Urdu answer is
+  preferred over an unfaithful English one. Language attempts are CLOSED for
+  llama3.2:3b.
+  Rule-design mistake (mentor's): condition 2 measured the unchanged first
+  call on new probes (N4 was never retried), not only the effect of the
+  retry.
+  Observed: N1's retry cited a non-existent S6, check_answer classified it
+  bad_citations and the first answer was kept (fail closed worked); short
+  Roman Urdu replies can stay under the 3-hit flag (N5 "SVM ek supervised
+  machine learning algorithm hai." = 1 hit; N4's opening "K-Means ka
+  complete algorithm hai" = 2 hits).
 
 ## Open questions
 - Questions will be asked in English; document types are lecture slides and
@@ -1535,7 +1580,11 @@
   the question in the user message, or a post-check with one retry; needs a
   new pre-registered rule and new probes (the Phase 13 prompt rule 6 attempt
   FAILED; with the current prompt the baseline golden answers are 0 flagged,
-  but the probes P1-P4 were never run with it)
+  but the probes P1-P4 were never run with it). The post-check + one retry
+  was tried as attempt 2 and FAILED too; language attempts are CLOSED for
+  llama3.2:3b
+- A larger model (7-8B on the 11 GB GPU) for language and grounding, as a
+  separate phase with its own pre-registered rule?
 
 ## Verified versions
 Python 3.11.9 | pip 26.3 | setuptools 84.2.1 (upgraded from 65.5.0 by the
