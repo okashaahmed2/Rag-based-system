@@ -80,6 +80,13 @@ from rag_pipeline.api.jobs import (
     run_job,
 )
 from rag_pipeline.api.limits import BodySizeLimitMiddleware
+from rag_pipeline.api.upload import (
+    UPLOAD_PATH,
+    UploadResponse,
+    remove_stale_part_files,
+    upload_body_limit,
+    upload_file,
+)
 from rag_pipeline.api.validation import (
     FILE_NOT_FOUND,
     MAX_FILENAME_CHARS,
@@ -685,6 +692,8 @@ def create_app(
         logger.info("Startup recovery: %d interrupted job(s) marked failed", recovered_jobs)
         # After the recovery, so jobs it just marked failed are kept (they finished now).
         prune_old_jobs(ingest_context.store, app_settings.job_retention_days)
+        # Upload leftovers of a crashed process (*.part only; never a PDF).
+        remove_stale_part_files(app_settings.inbox_dir)
         http_client = make_client(app_settings)
         app.state.pipeline = ApiState(
             settings=app_settings,
@@ -729,7 +738,9 @@ def create_app(
     # The Host check comes first: it needs no body and no limit lookup, so a
     # request with a bad Host is refused whatever its size.
     app.add_middleware(
-        BodySizeLimitMiddleware, default_max_bytes=app_settings.api_max_body_bytes
+        BodySizeLimitMiddleware,
+        default_max_bytes=app_settings.api_max_body_bytes,
+        path_limits={UPLOAD_PATH: upload_body_limit(app_settings.max_pdf_bytes)},
     )
     app.add_middleware(
         TrustedHostMiddleware,
@@ -749,6 +760,19 @@ def create_app(
         methods=["GET"],
         response_model=DocumentsResponse,
         responses=admin_errors,
+    )
+    app.add_api_route(
+        UPLOAD_PATH,
+        upload_file,
+        methods=["POST"],
+        status_code=202,
+        response_model=UploadResponse,
+        responses={
+            **admin_errors,
+            409: {"model": ErrorResponse, "description": "Name already in the inbox"},
+            413: {"model": ErrorResponse, "description": "File or body too large"},
+            422: validation_422,
+        },
     )
     app.add_api_route("/health", health, methods=["GET"], response_model=HealthResponse)
     app.add_api_route(
