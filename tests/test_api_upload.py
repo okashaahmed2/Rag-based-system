@@ -217,9 +217,9 @@ def test_password_is_checked_before_the_body_is_read(tmp_path: Path, pdf_bytes: 
             "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
             "method": "POST", "scheme": "http", "path": "/upload", "raw_path": b"/upload",
             "root_path": "", "query_string": b"", "client": ("127.0.0.1", 5000),
-            "server": ("testserver", 80),
+            "server": ("127.0.0.1", 80),
             "headers": [
-                (b"host", b"testserver"),
+                (b"host", b"127.0.0.1"),
                 (b"content-type", request.headers["content-type"].encode()),
                 (b"content-length", str(len(body)).encode()),
             ],

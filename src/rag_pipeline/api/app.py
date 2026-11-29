@@ -70,6 +70,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, StringConstraints
+from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
@@ -78,6 +79,13 @@ from rag_pipeline.answering import AnswerStatus, RagAnswer, answer_question
 from rag_pipeline.api.admin import Clock as AdminClock
 from rag_pipeline.api.admin import build_admin_guard
 from rag_pipeline.api.documents import DocumentsResponse, list_documents
+from rag_pipeline.api.exposure import ExposureGateMiddleware, is_remote
+from rag_pipeline.api.query_limits import (
+    BUSY,
+    BUSY_RETRY_AFTER_SECONDS,
+    ConcurrencyLimit,
+    SlidingWindowLimit,
+)
 from rag_pipeline.api.jobs import (
     InboxRunner,
     SingleFileRunner,
@@ -568,13 +576,21 @@ def active_job(state: ApiState) -> ActiveJob | None:
 
 # --- routes ------------------------------------------------------------------------
 
-def health(request: Request) -> HealthResponse:
-    """Pipeline and Ollama status; HTTP 200 even when Ollama is down (``degraded``)."""
+def health(request: Request) -> HealthResponse | JSONResponse:
+    """Pipeline and Ollama status; HTTP 200 even when Ollama is down (``degraded``).
+
+    A remote request (through a tunnel, see :mod:`rag_pipeline.api.exposure`)
+    gets only ``{"status": "ok" | "degraded"}``: no model names, counts, job
+    ids or Ollama details.
+    """
     state = get_api_state(request)
-    collection = state.ingest_context.collection
     ollama = ollama_health(state.settings, state.http_client)
+    status = "ok" if ollama.reachable and ollama.model_available else "degraded"
+    if is_remote(request):
+        return JSONResponse({"status": status})
+    collection = state.ingest_context.collection
     return HealthResponse(
-        status="ok" if ollama.reachable and ollama.model_available else "degraded",
+        status=status,
         embedding_model=state.ingest_context.embedding_model_name,
         collection=CollectionHealth(name=collection.name, chunk_count=collection.count()),
         documents=document_counts(state),
@@ -659,6 +675,12 @@ def query(body: QueryRequest, request: Request) -> QueryResponse:
     retrieval, no LLM). Otherwise an opening greeting followed by ``, ! . -``
     is removed and the rest goes through the normal pipeline.
 
+    Load limits (:mod:`rag_pipeline.api.query_limits`, after the small-talk
+    gate): at most ``RAG_QUERY_MAX_CONCURRENT`` answers in flight (429
+    ``Server busy, try again shortly``, ``Retry-After: 5``) and, for remote
+    callers only, ``RAG_PUBLIC_QUERY_PER_MINUTE`` per 60 s (429, Retry-After =
+    seconds until a slot frees).
+
     Uses the shared Ollama client. Known failures map to fixed messages
     (:data:`QUERY_ERRORS`); the question is never logged or echoed.
     """
@@ -672,20 +694,42 @@ def query(body: QueryRequest, request: Request) -> QueryResponse:
     question = strip_leading_greeting(body.question)
     if question != body.question:
         logger.info("Query: leading greeting stripped")
-    try:
-        result = answer_question(
-            question,
-            state.retrieval_context,
-            state.settings,
-            top_k=body.top_k,
-            chat_fn=functools.partial(chat, client=state.http_client),
+
+    # Load limits (small talk above never counts): the in-flight cap for every
+    # caller first, then the remote-only per-minute window, so a refused busy
+    # request does not use up a window slot.
+    concurrency: ConcurrencyLimit = request.app.state.query_concurrency
+    if not concurrency.try_acquire():
+        logger.warning("Query refused: %d in flight (limit)", concurrency.limit)
+        raise HTTPException(
+            status_code=429, detail=BUSY,
+            headers={"Retry-After": str(BUSY_RETRY_AFTER_SECONDS)},
         )
-    except Exception as exc:
-        for error_type, status_code, detail in QUERY_ERRORS:
-            if isinstance(exc, error_type):
-                logger.warning("Query failed: %s -> HTTP %d", type(exc).__name__, status_code)
-                raise HTTPException(status_code=status_code, detail=detail) from exc
-        raise
+    try:
+        if is_remote(request):
+            window: SlidingWindowLimit = request.app.state.public_query_window
+            allowed, retry_after = window.try_acquire()
+            if not allowed:
+                logger.warning("Query refused: public per-minute limit reached")
+                raise HTTPException(
+                    status_code=429, detail=BUSY, headers={"Retry-After": str(retry_after)}
+                )
+        try:
+            result = answer_question(
+                question,
+                state.retrieval_context,
+                state.settings,
+                top_k=body.top_k,
+                chat_fn=functools.partial(chat, client=state.http_client),
+            )
+        except Exception as exc:
+            for error_type, status_code, detail in QUERY_ERRORS:
+                if isinstance(exc, error_type):
+                    logger.warning("Query failed: %s -> HTTP %d", type(exc).__name__, status_code)
+                    raise HTTPException(status_code=status_code, detail=detail) from exc
+            raise
+    finally:
+        concurrency.release()
     logger.info(
         "Query: status=%s, top_k=%d, llm_called=%s, total %.2f s",
         result.status.value,
@@ -723,6 +767,7 @@ def create_app(
     single_file_runner: SingleFileRunner = ingest_one_file,
     configure_logging: bool = True,
     admin_clock: AdminClock = time.monotonic,
+    query_clock: AdminClock = time.monotonic,
 ) -> FastAPI:
     """Build the FastAPI app; the pipeline is wired in its lifespan (see module docs).
 
@@ -736,6 +781,7 @@ def create_app(
         configure_logging: Call :func:`setup_logging` at startup (tests pass
             ``False`` to keep pytest's logging untouched).
         admin_clock: Clock of the admin attempt limiter (tests inject a fake).
+        query_clock: Clock of the public /query per-minute window (tests inject a fake).
     """
     app_settings = settings if settings is not None else get_settings()
     make_client = http_client_factory if http_client_factory is not None else default_http_client
@@ -799,6 +845,11 @@ def create_app(
     )
     # Admin access (fail closed when no hash is configured); in memory, per process.
     app.state.admin_guard = build_admin_guard(app_settings.admin_password_hash, clock=admin_clock)
+    # /query load limits (in memory, per process; see api/query_limits.py).
+    app.state.query_concurrency = ConcurrencyLimit(app_settings.query_max_concurrent)
+    app.state.public_query_window = SlidingWindowLimit(
+        app_settings.public_query_per_minute, clock=query_clock
+    )
     # HTTPException keeps FastAPI's default handler ({"detail": ...}, unchanged).
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(Exception, handle_unexpected_error)
@@ -806,15 +857,30 @@ def create_app(
     # Middleware order (add_middleware: the LAST added runs FIRST). A request passes:
     #   ServerErrorMiddleware (Starlette, outermost; runs handle_unexpected_error)
     #   -> TrustedHostMiddleware   bad Host -> 400, before anything reads the body
+    #   -> CORSMiddleware          only when RAG_API_CORS_ORIGINS is set: answers
+    #                              preflights, adds Access-Control-* headers
+    #   -> ExposureGateMiddleware  remote + not a public route -> 404, app never runs
     #   -> BodySizeLimitMiddleware too large -> 413 (Content-Length: before reading)
     #   -> ExceptionMiddleware (HTTPException / RequestValidationError) -> routes
     # The Host check comes first: it needs no body and no limit lookup, so a
-    # request with a bad Host is refused whatever its size.
+    # request with a bad Host is refused whatever its size. CORS sits outside the
+    # gate so the gate's 404 and the app's errors carry CORS headers for an
+    # allowed origin (the browser can read them); a preflight never reaches the app.
     app.add_middleware(
         BodySizeLimitMiddleware,
         default_max_bytes=app_settings.api_max_body_bytes,
         path_limits={UPLOAD_PATH: upload_body_limit(app_settings.max_pdf_bytes)},
     )
+    app.add_middleware(ExposureGateMiddleware)
+    if app_settings.api_cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(app_settings.api_cors_origins),
+            allow_methods=["POST", "GET", "OPTIONS"],
+            allow_headers=["Content-Type"],  # never X-Admin-Password
+            allow_credentials=False,
+            max_age=600,
+        )
     app.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=list(app_settings.api_allowed_hosts),

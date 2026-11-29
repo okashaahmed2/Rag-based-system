@@ -279,7 +279,7 @@ golden set + SHA-256
 | POST /ingest/scan | 202 | start a scan job, or return the active job (already_running) |
 | POST /ingest | 202 / 404 / 409 / 422 | ingest one file already in the inbox (body {filename}, max 255 chars) |
 | GET /status/{job_id} | 200 / 404 | one job (kind, target, status, timestamps, error, summary) |
-| POST /query | 200 / 422 / 502 / 503 / 504 | answer with citations and sources |
+| POST /query | 200 / 422 / 429 / 502 / 503 / 504 | answer with citations and sources (429: load limits, Phase 13 C1) |
 | GET /documents | 200 / 401 / 429 / 503 | admin: every document from SQLite, updated_at newest first |
 | POST /upload | 202 / 401 / 409 / 413 / 422 / 429 / 503 | admin: save one PDF (multipart field "file") in the inbox and start its ingest job |
 | GET / | 307 | redirect to /ui/ (not in the OpenAPI schema) |
@@ -304,11 +304,41 @@ Every path can also answer 400 (bad Host or invalid Content-Length), 413
 ```
 ServerErrorMiddleware (Starlette; runs handle_unexpected_error)
   -> TrustedHostMiddleware    Host not in RAG_API_ALLOWED_HOSTS -> 400, no body read
+  -> CORSMiddleware           only when RAG_API_CORS_ORIGINS is non-empty (Phase 13 C1)
+  -> ExposureGateMiddleware   remote + not a public route -> 404, app never runs (C1)
   -> BodySizeLimitMiddleware  over RAG_API_MAX_BODY_BYTES (65536; /upload:
                               RAG_MAX_PDF_BYTES + 65536) -> 413; bad Content-Length -> 400;
                               no Content-Length: counted while streaming
   -> ExceptionMiddleware (HTTPException, RequestValidationError) -> routes
 ```
+
+- Public vs local (Phase 13 Step C1, `api/exposure.py`): LOCAL = the single
+  Host header's hostname is exactly 127.0.0.1 or localhost (port stripped,
+  any case) AND no proxy header (cf-connecting-ip, cf-ray, cf-visitor,
+  cdn-loop, cf-ipcountry, x-forwarded-for, x-forwarded-host, forwarded).
+  Everything else is REMOTE (fail closed); `request.client.host` is never
+  used. Remote requests reach only:
+
+| Method + path | Remote behaviour |
+|---|---|
+| POST /query | as local, plus the public per-minute window |
+| OPTIONS /query | CORS preflight (answered by CORSMiddleware when configured) |
+| GET /health | `{"status": "ok" \| "degraded"}` only |
+| anything else (/, /ui/*, /upload, /documents, /ingest*, /status/*, /docs, ...) | 404 `{"detail": "Not Found"}` from the gate, one WARNING (method + path only) |
+
+- CORS (C1): `RAG_API_CORS_ORIGINS` (exact `https://<host>` origins, default
+  empty = no CORS). Methods POST / GET / OPTIONS, header Content-Type only
+  (X-Admin-Password never), no credentials, max-age 600.
+- /query load limits (C1, `api/query_limits.py`): after the small-talk gate
+  (small talk never counts), at most `RAG_QUERY_MAX_CONCURRENT` (2) answers in
+  flight for every caller (non-blocking; 429 "Server busy, try again
+  shortly", Retry-After 5), then for remote callers at most
+  `RAG_PUBLIC_QUERY_PER_MINUTE` (20) per 60 s sliding window, all remote
+  callers together (429, Retry-After = seconds until a slot frees).
+- Going public: add `"*.trycloudflare.com"` to `RAG_API_ALLOWED_HOSTS` in
+  .env (it admits every quick tunnel's host; the gate still applies). The
+  local-browser CSRF on POST /ingest/scan (a text/plain form from a page on
+  this PC) stays open; remote callers get 404 from the gate.
 
 - /docs, /redoc and /openapi.json exist only with RAG_API_DOCS_ENABLED=true
   (default false: 404).
@@ -563,8 +593,11 @@ Any 401 after unlocking -> panel locks ("Admin session ended. Unlock again.")
   column is too narrow for six columns. `.layout > *` and everything inside
   the admin card have `min-width: 0` (flex/grid items otherwise refuse to
   shrink below their content and overflow the card); admin rows wrap.
-- Planned, Step C: tunnel, CORS for the Vercel origin, tunnel-vs-local
-  detection, /query rate limit, CSRF fix for POST /ingest/scan. Step D:
+- Step C1 (implemented): exposure gate, CORS setting, /query load limits
+  (see API above). Planned, Step C2: a real Cloudflare quick tunnel; verify
+  on it the Host and Cf-* / X-Forwarded-For headers cloudflared really sends,
+  404 for non-public routes, /query + /health, the preflight from the real
+  Vercel origin and Cloudflare's timeout vs the 120 s LLM timeout. Step D:
   Vercel deploy of web/ only.
 
 ## Local services

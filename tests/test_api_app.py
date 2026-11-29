@@ -138,8 +138,9 @@ def settings_for(tmp_path: Path, **overrides: Any) -> Settings:
         "log_dir": tmp_path / "logs",
         "embedding_model_name": MODEL_NAME,
         "llm_model": LLM_MODEL,
-        # TestClient sends "Host: testserver"; allowed via settings, never via the default.
-        "api_allowed_hosts": ["testserver"],
+        # TestClient sends "Host: 127.0.0.1" (tests/conftest.py); the tunnel wildcard
+        # lets tests simulate remote requests (Host abc-def.trycloudflare.com).
+        "api_allowed_hosts": ["127.0.0.1", "localhost", "*.trycloudflare.com"],
         # The real web/ folder (project_root is tmp_path; a missing web dir stops create_app).
         "web_dir": PROJECT_ROOT / "web",
     }
@@ -345,7 +346,7 @@ def test_settings_default_to_get_settings(
     monkeypatch.setenv("RAG_PROJECT_ROOT", str(tmp_path))
     monkeypatch.setenv("RAG_EMBEDDING_MODEL_NAME", MODEL_NAME)
     monkeypatch.setenv("RAG_CHROMA_COLLECTION_NAME", "env_chunks")
-    monkeypatch.setenv("RAG_API_ALLOWED_HOSTS", '["testserver"]')
+    monkeypatch.setenv("RAG_API_ALLOWED_HOSTS", '["127.0.0.1"]')
     monkeypatch.setenv("RAG_WEB_DIR", str(PROJECT_ROOT / "web"))  # tmp root has no web/
     app = create_app(
         model_loader=SpyLoader(),

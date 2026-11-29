@@ -11,11 +11,12 @@ instantiated (for example through :func:`get_settings`).
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # src/rag_pipeline/config.py -> parents[0]=rag_pipeline, [1]=src, [2]=project root.
@@ -51,6 +52,8 @@ MAX_QUERY_TOP_K = 20
 MIN_API_MAX_BODY_BYTES = 1024
 #: Smallest allowed ``job_retention_days`` setting.
 MIN_JOB_RETENTION_DAYS = 1
+#: One allowed CORS origin: https, lower-case host, nothing after it.
+CORS_ORIGIN_PATTERN = re.compile(r"^https://[a-z0-9.-]+$")
 #: Smallest allowed ``max_pdf_bytes`` / ``max_pdf_pages`` settings.
 MIN_MAX_PDF_BYTES = 1024
 MIN_MAX_PDF_PAGES = 1
@@ -139,6 +142,12 @@ class Settings(BaseSettings):
     admin_password_hash: str | None = Field(default=None, repr=False)
     #: Folder of the static web UI (index.html, ...), served at /ui; it must exist.
     web_dir: Path = Path("web")
+    #: Exact browser origins allowed by CORS (e.g. a Vercel page); empty = no CORS.
+    api_cors_origins: list[str] = []
+    #: Most /query requests answered at the same time (all callers); more -> 429.
+    query_max_concurrent: int = 2
+    #: Most /query requests per minute from REMOTE callers (tunnel), all together.
+    public_query_per_minute: int = 20
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -314,6 +323,26 @@ class Settings(BaseSettings):
         if "*" in hosts:
             raise ValueError("RAG_API_ALLOWED_HOSTS must not contain '*' (it allows any host)")
         return hosts
+
+    @field_validator("api_cors_origins")
+    @classmethod
+    def _check_api_cors_origins(cls, value: list[str]) -> list[str]:
+        """Every origin is exactly ``https://<host>`` (lower case, no path, port or ``*``)."""
+        for origin in value:
+            if not isinstance(origin, str) or CORS_ORIGIN_PATTERN.fullmatch(origin) is None:
+                raise ValueError(
+                    "RAG_API_CORS_ORIGINS entries must look like https://example.vercel.app "
+                    "(https, lower case, no path, no port, no '*')"
+                )
+        return list(value)
+
+    @field_validator("query_max_concurrent", "public_query_per_minute")
+    @classmethod
+    def _check_query_limits(cls, value: int, info: ValidationInfo) -> int:
+        """Require ``>= 1`` for both /query limits."""
+        if value < 1:
+            raise ValueError(f"RAG_{info.field_name.upper()} must be >= 1, got {value}")
+        return value
 
     @model_validator(mode="after")
     def _check_chunk_sizes(self) -> Settings:

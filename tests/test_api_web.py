@@ -59,7 +59,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         yield test_client
 
 
-def raw_get(app: Any, path: str, raw_path: bytes, host: str = "testserver") -> tuple[int, bytes]:
+def raw_get(app: Any, path: str, raw_path: bytes, host: str = "127.0.0.1") -> tuple[int, bytes]:
     """One GET straight through ASGI: the path reaches the app exactly as given."""
     sent: list[dict[str, Any]] = []
 
@@ -280,10 +280,12 @@ def test_api_routes_unchanged_and_ui_mounted_last(tmp_path: Path) -> None:
 
 
 def test_middleware_order_unchanged(tmp_path: Path) -> None:
+    """Outer -> inner (Phase 13 C1 added the exposure gate; CORS only when configured)."""
     app = make_app(tmp_path)
 
     assert [m.cls.__name__ for m in app.user_middleware] == [
         "TrustedHostMiddleware",
+        "ExposureGateMiddleware",
         "BodySizeLimitMiddleware",
     ]
 

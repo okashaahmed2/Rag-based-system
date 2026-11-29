@@ -428,7 +428,8 @@ def test_http_exception_details_in_app_are_fixed_text() -> None:
         and node.func.id == "HTTPException"
     ]
 
-    assert len(calls) == 4  # /ingest 404, /query mapped errors, /status 404 (x2)
+    # /ingest 404, /query mapped errors, /status 404 (x2), /query 429 busy + per-minute (C1)
+    assert len(calls) == 6
     for call in calls:
         assert not call.args, "detail must be a keyword"
         detail = next(k.value for k in call.keywords if k.arg == "detail")
@@ -491,7 +492,7 @@ def test_body_limit_follows_the_setting(tmp_path: Path) -> None:
 def test_invalid_content_length_is_400(tmp_path: Path) -> None:
     app, _ = make_app(tmp_path)
 
-    client = raw_request(app, "testserver", [(b"content-length", b"12abc")], b"{}")
+    client = raw_request(app, "127.0.0.1", [(b"content-length", b"12abc")], b"{}")
 
     assert client.status == 400
     assert json.loads(client.text) == {"detail": INVALID_CONTENT_LENGTH}

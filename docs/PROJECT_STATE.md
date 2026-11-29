@@ -112,6 +112,8 @@
   user browser check on staging passed functionally, two layout bugs found
   and fixed; browser re-check of the layout fix pending. Step B is complete
   when that re-check passes
+- Phase 13 Step C1 (backend ready for a public tunnel: exposure gate, CORS
+  setting, /query load limits; no real tunnel yet): COMPLETE (2026-11-30)
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -759,6 +761,55 @@
 - node: 74 tests (24 admin helper tests incl. documentMetaText); pytest:
   2209 passing; coverage unchanged (lines 98.28%, branches 96.04%; no Python
   change in Step B2)
+- Phase 13 Step C1 (pytest, TestClient; tunnel simulated with Host
+  abc-def.trycloudflare.com + cf-ray + cf-connecting-ip): is_local_request
+  true only for 127.0.0.1 / localhost (any case, any port) without proxy
+  headers; each of the 8 proxy headers (also empty, also upper case) makes a
+  local Host remote; tunnel Host without cf-* headers, [::1], 0.0.0.0,
+  127.0.0.2, testserver, evil hosts, a missing or repeated Host -> remote;
+  request.client 127.0.0.1 ignored. Remote: 17 non-public method/path pairs
+  (incl. /, /ui/*, /documents, /upload, /ingest*, /status/*, /docs, HEAD
+  /health, /query/ with a slash) -> 404 {"detail": "Not Found"} with one log
+  line "Refused remote request: <METHOD> '<path>'" (no query string); 10
+  remote wrong admin passwords -> limiter failure_count 0, not locked; remote
+  /ingest/scan creates no job; remote /upload reads 0 body bytes and writes
+  nothing; remote POST /query answers; remote /health = {"status": ...} only
+  (also "degraded"); local routes and /health unchanged (all 2209 earlier
+  tests pass after TestClient defaults to Host 127.0.0.1). CORS: off by
+  default (no ACAO anywhere, preflight reaches the route -> 405); with an
+  origin: preflight 200 + ACAO, max-age 600, no credentials header, other
+  origin 400 without ACAO, x-admin-password asked -> 400 "Disallowed CORS
+  headers", gate 404s carry ACAO for the allowed origin; 9 invalid origin
+  settings refused. Limits: 3rd concurrent /query -> 429 {"detail": "Server
+  busy, try again shortly"} + Retry-After 5 while small talk still answers;
+  slots released after 504 and 500; fake clock: 21st remote query in the
+  window -> 429 Retry-After 40, local and small-talk queries not counted, a
+  slot frees after 60 s; a busy refusal uses no window slot; 429 bodies never
+  contain the question. git diff on answering.py / retrieval.py /
+  ingestion.py empty
+- Phase 13 Step C1 staging (127.0.0.1:8001 next to the running live API, run
+  20261130-022515; RAG_API_ALLOWED_HOSTS with *.trycloudflare.com and
+  RAG_API_CORS_ORIGINS ["https://example.vercel.app"] only in the staging
+  child env): simulated tunnel (Host abc.trycloudflare.com + CF-Ray +
+  CF-Connecting-IP) /documents (also with a password header), /ui/, /,
+  /ingest/scan, /upload -> 404 {"detail":"Not Found"}; /health ->
+  {"status":"ok"}; /query small talk and an empty-store question -> 200;
+  preflight from https://example.vercel.app -> 200 + ACAO, from
+  https://evil.example -> 400 without ACAO, asking x-admin-password -> 400
+  "Disallowed CORS headers" (Starlette still adds ACAO for the allowed
+  origin; the browser blocks because the header is not allowed); Host
+  evil.example + CF-Ray -> 400 "Invalid host header". Local: /health full
+  keys, /ui/ 200, / 307, /documents 401 (the staging process read an admin
+  hash from .env: the hash was removed only from the child env), /query
+  small talk 200, /ingest/scan 202. 6 "Refused remote request" log lines.
+  Stop: CTRL_BREAK -> uvicorn shut down cleanly (all four shutdown lines),
+  launcher exit 0xC000013A. Per-file live fingerprint: only logs/app.log
+  changed
+- Coverage (Phase 13 Step C1, Phase 11 command): lines 98.30% (3584/3646),
+  branches 96.13% (819/852); api/app.py 100%, api/query_limits.py 100%,
+  api/exposure.py 96% (websocket refusal branch untested: the app has no
+  websocket routes)
+- 2309 pytest tests passing; 74 node tests passing
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -1017,6 +1068,12 @@
   null only), tests/api.test.mjs + tests/interaction.test.mjs (node --test)
 - tests/test_api_web.py
 - web/js/admin.js (admin panel helpers, no DOM), web/tests/admin.test.mjs
+- src/rag_pipeline/api/exposure.py: is_local_request, hostname_from_host_header,
+  is_remote, ExposureGateMiddleware, PROXY_HEADERS, PUBLIC_ROUTES,
+  REMOTE_SCOPE_KEY; src/rag_pipeline/api/query_limits.py: ConcurrencyLimit,
+  SlidingWindowLimit, BUSY; config.py also holds api_cors_origins,
+  query_max_concurrent, public_query_per_minute (CORS_ORIGIN_PATTERN);
+  tests/test_api_exposure.py; tests/conftest.py local_testclient fixture
 - src/rag_pipeline/smalltalk.py: normalize, classify_smalltalk,
   strip_leading_greeting, PHRASES, FILLER_WORDS, REPLIES, PRIORITY,
   MAX_SMALLTALK_CHARS, COLLISIONS; src/rag_pipeline/api/app.py also holds
@@ -1349,6 +1406,58 @@
   numbers on the same file + page share one number; S numbers that are not
   among the citations are dropped (spacing repaired); repeated markers with
   nothing between collapse; spaces before a marker are removed
+- Exposure gate (Phase 13 Step C1, api/exposure.py, pure ASGI): a request is
+  LOCAL only if its single Host header's hostname (port stripped, any case)
+  is exactly 127.0.0.1 or localhost AND none of cf-connecting-ip, cf-ray,
+  cf-visitor, cdn-loop, cf-ipcountry, x-forwarded-for, x-forwarded-host,
+  forwarded is present; everything else is REMOTE (fail closed).
+  request.client.host is never used (uvicorn proxy headers let any local
+  caller rewrite it). Public routes for remote requests: POST /query,
+  OPTIONS /query (CORS preflight), GET /health; everything else -> 404
+  {"detail": "Not Found"} from the gate (app never runs: no body read, no
+  job, no admin attempt counted, so remote callers can never trigger the
+  admin lockout). Remote GET /health -> {"status": "ok" | "degraded"} only.
+  One WARNING per refused request: method + path (repr, max 200 chars),
+  never query string, headers or body. Middleware order (outer -> inner):
+  ServerError -> TrustedHost -> CORS (only when configured) -> exposure gate
+  -> body limit -> ExceptionMiddleware -> routes (as planned; CORS outside
+  the gate so 404s and errors carry CORS headers for an allowed origin, and a
+  preflight for any path is answered by CORS without reaching the app). Tests
+  default TestClient to Host 127.0.0.1 (tests/conftest.py), the way the UI
+  and n8n call the API
+- CORS (Step C1): RAG_API_CORS_ORIGINS, a list of exact origins, default
+  empty = no CORS middleware (same behaviour as before). Each origin must
+  match ^https://[a-z0-9.-]+$ (no path, port, "*" or http) else startup
+  error. CORSMiddleware: allow_methods POST / GET / OPTIONS, allow_headers
+  Content-Type ONLY (X-Admin-Password never allowed cross-origin),
+  allow_credentials False, max_age 600
+- /query load limits (Step C1, api/query_limits.py, in memory, per process):
+  RAG_QUERY_MAX_CONCURRENT (default 2, >= 1) answers in flight for ALL
+  callers via a non-blocking semaphore (full -> 429 {"detail": "Server busy,
+  try again shortly"}, Retry-After: 5; released in finally, also after
+  errors); RAG_PUBLIC_QUERY_PER_MINUTE (default 20, >= 1) for REMOTE callers
+  together in a 60 s sliding window with an injectable clock (the
+  AttemptLimiter pattern; global because the tunnel gives no trustworthy
+  per-client address; 429 with Retry-After = seconds until a slot frees).
+  Order: small-talk gate (never counts) -> concurrency -> remote window (a
+  busy refusal uses no window slot). 429 bodies never echo the question. The
+  UI already maps 429 ("Too many requests. Please wait a moment and try
+  again."); no UI change needed
+- Hosts (Step C1): the default RAG_API_ALLOWED_HOSTS stays 127.0.0.1,
+  localhost. Going public (Step C2/D) means adding "*.trycloudflare.com" in
+  .env; that wildcard admits every quick tunnel's host, not only ours, and
+  the exposure gate still applies
+- CSRF (Step C1): remote POST /ingest/scan is now blocked by the gate (404).
+  The LOCAL browser case stays OPEN: a page open in a browser on this PC can
+  still POST a text/plain form to http://127.0.0.1:8000/ingest/scan and start
+  a scan (n8n's call unchanged); revisit separately
+- Step C2 must verify on a REAL tunnel (cloudflared): the Host header
+  cloudflared actually forwards (the tunnel hostname, not 127.0.0.1), the
+  Cf-* / X-Forwarded-For headers it adds (at least one of the gate's proxy
+  headers on every request), that a real tunnel request to /documents, /ui/
+  and /ingest/scan gets 404, that /query and /health work, the CORS
+  preflight from the real Vercel origin, and Cloudflare's own timeout vs the
+  120 s LLM timeout (524 expected for very slow answers)
 - Admin panel (Phase 13 Step B2, web/ only, no backend change): the right
   card shows controls only when resolveApiBase(...) === "" (page on
   127.0.0.1 / localhost), otherwise "Admin works only on the computer
@@ -1885,9 +1994,10 @@ Windows 11, PowerShell 5.1
 
 ## Next precise task
 User: re-check the Step B2 layout fix in a browser on staging port 8001
-(next to the live API), then push. Step B is complete when that check
-passes. The answer language rule is closed (FAIL, prompt unchanged); the
-regression baseline stays 20261129-172816. Next step (only when the user
-starts it): Phase 13 Step C (tunnel, CORS, rate limit, CSRF), then Step D
-(Vercel).
+(next to the live API); restart the live API to load Step C1. Step B is
+complete when that check passes. The answer language rule is closed (FAIL,
+prompt unchanged); the regression baseline stays 20261129-172816. Next step
+(only when the user starts it): Phase 13 Step C2 (real Cloudflare quick
+tunnel; verify the list under "Step C2 must verify" in Key decisions), then
+Step D (Vercel). The local-browser CSRF on POST /ingest/scan stays open.
 Phase 9 open items stay open.
