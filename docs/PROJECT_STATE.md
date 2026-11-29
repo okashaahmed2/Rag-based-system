@@ -1329,6 +1329,32 @@
   readable by GET /status (n8n)
 - No Ollama retry in the API: n8n already retries ingestion calls, and /query
   should fail fast with 503
+- PRE-REGISTERED RULE, Phase 13 answer language (recorded 2026-11-29 before any
+  change or run; ONE attempt). Objective: answers use the language of the
+  question (English question -> English answer even when the sources are Roman
+  Urdu notes).
+  Prompt change: append to SYSTEM_PROMPT as the next numbered rule, verbatim:
+  "Write the answer in the same language as the question, even if the sources
+  use another language. Keep technical terms, names and numbers exactly as in
+  the sources. NOT_FOUND is never translated."
+  Roman Urdu flag: a reply is Roman Urdu if it contains >= 3 whole-word,
+  case-insensitive hits from: hai, hain, ka, ki, ke, ko, mein, nahi, aur,
+  karna, karte, hota, hoti, jata, jati, liye, kya.
+  Probes (not in the golden set): P1 "how we use svm", P2 "what is k in knn",
+  P3 "how does k-means choose the clusters", P4 "SVM kya hai?" (report only).
+  Run: scripts/run_answer_eval.py as in Phase 11/12 (fresh copy of eval store
+  all-minilm-l6-v2_600_120, llama3.2:3b, GPU, top_k 5, temperature 0); P1-P4
+  through answer_question on a fresh copy of the same store.
+  PASS only if ALL hold: (1) error/invalid/truncated 0 on golden 15 + P1-P4;
+  (2) negatives 2/2 correct_refusal; (3) correct >= 10/13 and wrong <= 1,
+  where every answerable question whose auto outcome differs from the
+  baseline 20261129-172816 is decided by a hand label (mentor + user); (4) 0
+  Roman Urdu-flagged replies among answered replies to English questions
+  (golden answered + P1-P3).
+  Reported, not conditions: P4 language, latency, tokens, fact-match and
+  lexical-check counts, which answers changed vs baseline, the Roman Urdu flag
+  on the BASELINE answers.
+  FAIL -> SYSTEM_PROMPT stays unchanged; result recorded; no rewording.
 
 ## Open questions
 - Questions will be asked in English; document types are lecture slides and
