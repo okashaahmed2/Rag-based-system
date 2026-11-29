@@ -27,6 +27,7 @@ Usage (PowerShell, from the project root)::
     .venv\\Scripts\\python.exe scripts\\run_api_staging.py serve
     .venv\\Scripts\\python.exe scripts\\run_api_staging.py serve --run 20261127-180000
     .venv\\Scripts\\python.exe scripts\\run_api_staging.py serve --port 8001
+    .venv\\Scripts\\python.exe scripts\\run_api_staging.py serve --port 8001 --no-proxy-headers
 
 Exit codes: 0 ok, 1 usage/state error (no run, run exists, inbox missing),
 2 safety check refused or invalid --port, otherwise the exit code of uvicorn.
@@ -232,9 +233,15 @@ def parse_port(value: str) -> int:
     return port
 
 
-def build_uvicorn_argv(python: str, port: int = STAGING_PORT) -> list[str]:
-    """Return the uvicorn command line for the app factory on the staging host/port."""
-    return [
+def build_uvicorn_argv(
+    python: str, port: int = STAGING_PORT, *, proxy_headers: bool = True
+) -> list[str]:
+    """Return the uvicorn command line for the app factory on the staging host/port.
+
+    ``proxy_headers=False`` adds uvicorn's ``--no-proxy-headers`` (public mode:
+    the access log never shows a forwarded visitor address).
+    """
+    argv = [
         python,
         "-m",
         "uvicorn",
@@ -245,6 +252,9 @@ def build_uvicorn_argv(python: str, port: int = STAGING_PORT) -> list[str]:
         "--port",
         str(port),
     ]
+    if not proxy_headers:
+        argv.append("--no-proxy-headers")
+    return argv
 
 
 def run_server(argv: Sequence[str], env: Mapping[str, str], cwd: Path) -> int:
@@ -287,6 +297,7 @@ def _cmd_serve(
     runner: Runner,
     base_env: Mapping[str, str],
     port_text: str | None = None,
+    proxy_headers: bool = True,
 ) -> int:
     try:
         port = STAGING_PORT if port_text is None else parse_port(port_text)
@@ -306,7 +317,7 @@ def _cmd_serve(
             logger.error("Safety check failed: %s", problem)
             sys.stderr.write(f"REFUSED: {problem}\n")
         return EXIT_UNSAFE
-    argv = build_uvicorn_argv(sys.executable, port)
+    argv = build_uvicorn_argv(sys.executable, port, proxy_headers=proxy_headers)
     _write("=" * 60)
     _write(f"STAGING RUN: {run_dir.name}")
     _write("=" * 60)
@@ -336,6 +347,11 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"port on {STAGING_HOST} (default {STAGING_PORT}; {MIN_STAGING_PORT}-"
         f"{MAX_STAGING_PORT}), e.g. 8001 next to a live API",
     )
+    serve.add_argument(
+        "--no-proxy-headers",
+        action="store_true",
+        help="pass uvicorn --no-proxy-headers (public mode: no visitor address in the access log)",
+    )
     return parser
 
 
@@ -360,6 +376,7 @@ def main(
         runner,
         base_env if base_env is not None else os.environ,
         args.port,
+        proxy_headers=not args.no_proxy_headers,
     )
 
 

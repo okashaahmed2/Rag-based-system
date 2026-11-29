@@ -378,6 +378,23 @@ def test_uvicorn_argv_is_correct() -> None:
     ]
 
 
+def test_uvicorn_argv_without_proxy_headers() -> None:
+    assert staging.build_uvicorn_argv("py", 8001, proxy_headers=False)[-1] == "--no-proxy-headers"
+    assert "--no-proxy-headers" not in staging.build_uvicorn_argv("py", 8001)
+
+
+def test_serve_no_proxy_headers_flag(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    make_runs(project, RUN)
+    runner = FakeRunner()
+
+    assert run_main(project, "serve", "--port", "8001", "--no-proxy-headers", runner=runner,
+                    base_env={}) == 0
+    argv, env, _ = runner.calls[0]
+    assert argv == staging.build_uvicorn_argv(sys.executable, 8001, proxy_headers=False)
+    assert env == staging.build_overrides(project / "data" / "staging" / RUN)
+    assert "--no-proxy-headers" in capsys.readouterr().out
+
+
 def test_uvicorn_argv_with_a_port() -> None:
     argv = staging.build_uvicorn_argv("py", 8001)
 

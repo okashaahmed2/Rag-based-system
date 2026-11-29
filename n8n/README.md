@@ -54,6 +54,13 @@ Manual run ------------+          |
 # Live API (project root)
 .venv\Scripts\python.exe -m uvicorn rag_pipeline.api.app:create_app --factory --host 127.0.0.1 --port 8000
 
+# OR live API in PUBLIC MODE (Vercel page through a quick tunnel; see
+# docs/PUBLIC_MODE.md): the same plus --no-proxy-headers, then in a second
+# terminal scripts\run_tunnel.py. n8n keeps working: it calls 127.0.0.1
+# without proxy headers, so the exposure gate treats it as local.
+.venv\Scripts\python.exe -m uvicorn rag_pipeline.api.app:create_app --factory --host 127.0.0.1 --port 8000 --no-proxy-headers
+.venv\Scripts\python.exe scripts\run_tunnel.py --vercel-url https://<your-project>.vercel.app
+
 # OR staging API on an isolated inbox copy (project root)
 .venv\Scripts\python.exe scripts\run_api_staging.py prepare
 .venv\Scripts\python.exe scripts\run_api_staging.py serve

@@ -608,7 +608,25 @@ Any 401 after unlocking -> panel locks ("Admin session ended. Unlock again.")
   preflight from the configured origin gets ACAO and another origin does
   not. uvicorn's console access log shows the forwarded visitor address
   (app.log does not). Not verified: Cloudflare's timeout vs the 120 s LLM
-  timeout (524), the real Vercel origin. Step D: Vercel deploy of web/ only.
+  timeout (524), the real Vercel origin.
+- Step D1 (implemented, no deploy): `web/vercel.json` (static, `framework:
+  null`, security headers for `/(.*)`: CSP = the meta policy + `frame-ancestors
+  'none'`, nosniff, no-referrer, Permissions-Policy microphone=(self) only),
+  `web/.vercelignore` (tests/). Vercel project: Root Directory `web`, preset
+  "Other", no build. Public mode (docs/PUBLIC_MODE.md):
+
+```
+.env: RAG_API_ALLOWED_HOSTS + "*.trycloudflare.com", RAG_API_CORS_ORIGINS = the Vercel origin
+terminal 1: uvicorn ... --port 8000 --no-proxy-headers   (access log: 127.0.0.1 only)
+terminal 2: scripts/run_tunnel.py --vercel-url https://<project>.vercel.app
+              -> pre-check /health (+ tunnel Host) -> cloudflared quick tunnel
+              -> "Share this link: https://<project>.vercel.app/?api=https://<words>.trycloudflare.com"
+visitor:    Vercel page (static) --fetch--> tunnel --> 127.0.0.1:8000 /query (gate: remote)
+n8n:        127.0.0.1:8000 without proxy headers (gate: local), unchanged
+```
+
+  Steps D2 (Vercel import, by the user) and D3 (end-to-end with the real
+  origin) are still to do.
 
 ## Local services
 n8n 127.0.0.1:5678 (npm, listens on ::) | FastAPI 127.0.0.1:8000 (web UI at /ui/) | Ollama 127.0.0.1:11434

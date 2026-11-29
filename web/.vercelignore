@@ -1,0 +1,3 @@
+# Files Vercel must not upload or serve (Root Directory = web).
+# Unit tests (node --test) are for development only.
+tests/

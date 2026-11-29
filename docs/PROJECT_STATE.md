@@ -118,6 +118,11 @@
 - Phase 13 Step C2 (real Cloudflare quick tunnel against staging, verify
   C1): COMPLETE (2026-11-30); every check passed, no code change; phone test
   by the user pending (optional)
+- Phase 13 Step D1 (Vercel-ready static UI, scripts/run_tunnel.py, public
+  mode docs; no deploy): COMPLETE (2026-11-30). Still to do by the user: D2
+  (Vercel signup / import the repo with Root Directory = web, preset
+  "Other", no build command; put the real origin in RAG_API_CORS_ORIGINS),
+  then D3
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -857,7 +862,42 @@
   addresses too (5 per run, not identified). The scratch console and tunnel
   logs were deleted without printing any address. Not changed in C2 (no
   code change in scope); candidate for public mode: uvicorn --no-access-log
-  or --no-proxy-headers
+  or --no-proxy-headers (Step D1 chose --no-proxy-headers, see below)
+- Phase 13 Step D1 (pytest): web/vercel.json is valid JSON with $schema,
+  "framework": null and exactly one rule for "/(.*)" with exactly four
+  headers (CSP = the index.html meta policy + frame-ancestors 'none';
+  X-Content-Type-Options nosniff; Referrer-Policy no-referrer;
+  Permissions-Policy microphone=(self) and every other listed feature ());
+  no functions / builds / rewrites; web/.vercelignore excludes tests/ and
+  none of the served files; every asset and module import of index.html
+  resolves inside web/ (styles.css, app.js, config.js, js/api.js,
+  js/admin.js; no tests/ file needed). scripts/run_tunnel.py (64 tests incl.
+  the staging --no-proxy-headers flag tests, fake process and probe, no
+  network): extract_tunnel_url accepts only https://<hyphenated
+  words>.trycloudflare.com (not api.trycloudflare.com, http, upper case or a
+  longer host); port 1024-65535 and https vercel URL validation (exit 2);
+  host pre-check decision (ok / unreachable -> exit 1 / hosts_refused ->
+  prints the .env line, exit 2 / unexpected -> warning); share link
+  "<vercel>/?api=<tunnel>"; error lines printed with IPv4/IPv6 masked,
+  timestamps kept; no other cloudflared line printed; 60 s URL timeout ->
+  exit 1; cloudflared ending by itself -> exit 1; Ctrl+C -> waits for
+  cloudflared (terminate after 15 s) -> exit 0; the script writes no file
+- Phase 13 Step D1 check (staging run 20261130-025222 on 127.0.0.1:8001,
+  new launcher flag serve --no-proxy-headers, public child env): the uvicorn
+  command carried --no-proxy-headers; scripts/run_tunnel.py --port 8001
+  --vercel-url https://example.vercel.app printed only "Tunnel URL: https://
+  <words>.trycloudflare.com", "Share this link: https://example.vercel.app/
+  ?api=https://<words>.trycloudflare.com" and the hint (no cloudflared
+  line); through the printed URL /health -> {"status":"ok"}, /query hello ->
+  smalltalk, /documents -> 404; local /health full. Staging console: 7
+  access-log lines, all client 127.0.0.1, 0 non-loopback addresses anywhere
+  (C2 without the flag: 25). Stops: CTRL_BREAK to run_tunnel.py's process
+  group -> "Stopping the tunnel..." / "Tunnel stopped." exit 0, no
+  cloudflared process left; staging launcher CTRL_BREAK -> uvicorn clean
+  shutdown, launcher 0xC000013A; console log deleted. Per-file live
+  fingerprint: only logs/app.log changed (live API was not running)
+- 2382 pytest tests passing; 74 node tests passing; coverage unchanged
+  (lines 98.30%, branches 96.13%: src/ untouched in Step D1)
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -1120,6 +1160,9 @@
   null only), tests/api.test.mjs + tests/interaction.test.mjs (node --test)
 - tests/test_api_web.py
 - web/js/admin.js (admin panel helpers, no DOM), web/tests/admin.test.mjs
+- web/vercel.json, web/.vercelignore (Vercel static config); tests/test_web_deploy.py
+- scripts/run_tunnel.py (quick tunnel + share link), tests/test_run_tunnel.py
+- docs/PUBLIC_MODE.md (public-mode start, stop, .env lines, n8n note)
 - src/rag_pipeline/api/exposure.py: is_local_request, hostname_from_host_header,
   is_remote, ExposureGateMiddleware, PROXY_HEADERS, PUBLIC_ROUTES,
   REMOTE_SCOPE_KEY; src/rag_pipeline/api/query_limits.py: ConcurrencyLimit,
@@ -1514,6 +1557,39 @@
   (REMOTE twice over); 404s, /query, /health, preflight (placeholder origin)
   and the 3/min limit verified through a real tunnel; the real Vercel origin
   (Step D) and the 524 timeout stay unverified
+- Vercel static deploy config (Phase 13 Step D1, in web/, checked against
+  the Vercel docs read on 2026-11-30: project-configuration / vercel-json,
+  vercel-ignore, configure-a-build): web/vercel.json with $schema
+  https://openapi.vercel.sh/vercel.json, "framework": null (preset "Other",
+  no build), and one headers rule for source "/(.*)": Content-Security-Policy
+  = the index.html meta policy + frame-ancestors 'none' (ignored in a meta
+  tag), X-Content-Type-Options nosniff, Referrer-Policy no-referrer,
+  Permissions-Policy microphone=(self) (voice input) and camera, geolocation,
+  payment, usb, serial, bluetooth, midi, magnetometer, gyroscope,
+  accelerometer, display-capture, browsing-topics denied; web/.vercelignore
+  excludes tests/. In the Vercel project: Root Directory = web, framework
+  preset "Other", build command empty. Unverified in the docs: whether a
+  Git-integration deployment honours .vercelignore (the page does not say)
+  and that Output Directory "." is relative to the Root Directory (implied)
+- scripts/run_tunnel.py (Step D1): pre-checks GET http://127.0.0.1:<port>/
+  health (else exit 1) and the same with a *.trycloudflare.com Host + CF-Ray
+  (400 Invalid host header -> prints the RAG_API_ALLOWED_HOSTS line to add,
+  exit 2), starts cloudflared tunnel --no-autoupdate --url
+  http://127.0.0.1:<port> (default port 8000; --cloudflared, default the full
+  path, else PATH), prints only the tunnel URL, "Share this link:
+  <vercel_url>/?api=<tunnel_url>" (--vercel-url https://<host>, else a hint)
+  and cloudflared error lines with addresses masked; cloudflared's output is
+  kept in memory only; Ctrl+C / Ctrl+Break stop it (exit 0)
+- Public mode (Step D1, docs/PUBLIC_MODE.md): the live API is started as
+  today plus uvicorn --no-proxy-headers (privacy: the access log shows
+  127.0.0.1, never a forwarded visitor address; the exposure gate never uses
+  the client address), .env gets RAG_API_ALLOWED_HOSTS with
+  "*.trycloudflare.com" (admits every quick tunnel's host; the gate still
+  applies) and RAG_API_CORS_ORIGINS with the real Vercel origin (commented
+  lines in .env.example; .env is never edited by the agent), then
+  scripts/run_tunnel.py prints the share link. n8n keeps working (it calls
+  127.0.0.1 without proxy headers = local). run_api_staging.py serve got
+  --no-proxy-headers so staging can run the same way
 - cloudflared is NOT on PATH in Claude Code sessions: call it by its full
   path "C:\Program Files (x86)\cloudflared\cloudflared.exe" (version
   2026.11.2). Quick tunnels: `tunnel --no-autoupdate --url
@@ -2055,12 +2131,13 @@ Windows 11, PowerShell 5.1
 - Phase 14 adds: UI screenshots and a short demo in the README.
 
 ## Next precise task
-User (optional): the phone test through a quick tunnel to staging (commands
-in the Step C2 report). Step B and Step C2 are complete. The answer
-language rule is closed (FAIL, prompt unchanged); the regression baseline
-stays 20261129-172816. Next step (only when the user starts it): Phase 13
-Step D (Vercel static deploy of web/ + the real origin in
-RAG_API_CORS_ORIGINS; decide how the live API is exposed and whether
-uvicorn runs with --no-access-log / --no-proxy-headers in public mode). The
-local-browser CSRF on POST /ingest/scan stays open.
+User: Step D2 = Vercel signup, import the GitHub repo with Root Directory =
+web, framework preset "Other", build command empty; note the
+https://<project>.vercel.app origin. Then Step D3 (only when the user starts
+it): real origin in .env (RAG_API_CORS_ORIGINS + the *.trycloudflare.com
+host), live API in public mode (docs/PUBLIC_MODE.md), run_tunnel.py, end-to-
+end check from the Vercel page. Optional: the phone test (Step C2 report).
+The answer language rule is closed (FAIL, prompt unchanged); the regression
+baseline stays 20261129-172816. The local-browser CSRF on POST /ingest/scan
+stays open.
 Phase 9 open items stay open.

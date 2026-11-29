@@ -420,8 +420,14 @@ def test_index_uses_only_relative_local_assets() -> None:
 
 
 def test_web_files_load_nothing_external() -> None:
-    """No URL in the served UI files except the CSP's tunnel source (tests/ excluded)."""
-    files = [p for p in WEB_DIR.rglob("*") if p.is_file() and "tests" not in p.parts[-2:-1]]
+    """No URL in the served UI files except the CSP's tunnel source (tests/ excluded).
+
+    The Vercel deploy files (vercel.json with its $schema URL, .vercelignore) are
+    config, not page code; tests/test_web_deploy.py checks them.
+    """
+    deploy_files = {"vercel.json", ".vercelignore"}
+    files = [p for p in WEB_DIR.rglob("*")
+             if p.is_file() and "tests" not in p.parts[-2:-1] and p.name not in deploy_files]
     assert files
     for path in files:
         text = path.read_text(encoding="utf-8")
