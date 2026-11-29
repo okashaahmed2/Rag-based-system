@@ -31,6 +31,7 @@ _PATH_FIELDS: tuple[str, ...] = (
     "log_dir",
     "chroma_path",
     "status_db_path",
+    "web_dir",
 )
 
 #: Smallest allowed ``chunk_size`` setting, in characters.
@@ -136,6 +137,8 @@ class Settings(BaseSettings):
     #: scrypt hash of the shared admin password (scripts/make_admin_hash.py);
     #: None/empty = admin endpoints answer 503. Never the password itself.
     admin_password_hash: str | None = Field(default=None, repr=False)
+    #: Folder of the static web UI (index.html, ...), served at /ui; it must exist.
+    web_dir: Path = Path("web")
 
     @field_validator("log_level", mode="before")
     @classmethod

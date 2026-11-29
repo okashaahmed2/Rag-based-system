@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from rag_pipeline import logging_config
 from rag_pipeline.api import app as api_app
 from rag_pipeline.api.app import ApiState, create_app, health
-from rag_pipeline.config import Settings
+from rag_pipeline.config import PROJECT_ROOT, Settings
 from rag_pipeline.embeddings import EmbeddingError
 from rag_pipeline.ingestion import IngestionSetupError
 from rag_pipeline.status_db import StatusStore
@@ -140,6 +140,8 @@ def settings_for(tmp_path: Path, **overrides: Any) -> Settings:
         "llm_model": LLM_MODEL,
         # TestClient sends "Host: testserver"; allowed via settings, never via the default.
         "api_allowed_hosts": ["testserver"],
+        # The real web/ folder (project_root is tmp_path; a missing web dir stops create_app).
+        "web_dir": PROJECT_ROOT / "web",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -344,6 +346,7 @@ def test_settings_default_to_get_settings(
     monkeypatch.setenv("RAG_EMBEDDING_MODEL_NAME", MODEL_NAME)
     monkeypatch.setenv("RAG_CHROMA_COLLECTION_NAME", "env_chunks")
     monkeypatch.setenv("RAG_API_ALLOWED_HOSTS", '["testserver"]')
+    monkeypatch.setenv("RAG_WEB_DIR", str(PROJECT_ROOT / "web"))  # tmp root has no web/
     app = create_app(
         model_loader=SpyLoader(),
         http_client_factory=ClientFactory(ollama_ok()),

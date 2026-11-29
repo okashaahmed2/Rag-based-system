@@ -4,7 +4,10 @@ Routes: ``GET /health``, ``POST /ingest/scan`` (202, starts a background scan
 job or returns the active one), ``POST /ingest`` (202, ingests one file that
 is already in the inbox; 409 while any job is active),
 ``GET /status/{job_id}`` and ``POST /query`` (200, answer with citations;
-502/503/504 when retrieval or the LLM fails).
+502/503/504 when retrieval or the LLM fails). The static web UI
+(``RAG_WEB_DIR``) is mounted at ``/ui`` after every API route, and ``GET /``
+redirects there (307); a missing UI folder stops :func:`create_app`
+(:class:`WebUiDirError`).
 
 Run with::
 
@@ -63,9 +66,10 @@ from typing import Annotated, Any, Literal
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.staticfiles import StaticFiles
 
 from rag_pipeline.answering import AnswerStatus, RagAnswer, answer_question
 
@@ -140,6 +144,13 @@ MAX_QUESTION_CHARS = 1000
 
 #: Body of every unhandled-exception response (HTTP 500).
 INTERNAL_ERROR = "Internal server error"
+
+#: Where the static web UI (``RAG_WEB_DIR``) is mounted; ``GET /`` redirects here.
+UI_PATH = "/ui"
+
+
+class WebUiDirError(RuntimeError):
+    """``RAG_WEB_DIR`` is not an existing folder; the server does not start."""
 
 #: Timeout of each ``/health`` request to Ollama (connect, read, write, pool), in
 #: seconds; deliberately NOT ``RAG_LLM_TIMEOUT_SECONDS`` (the answer timeout).
@@ -634,6 +645,11 @@ def query(body: QueryRequest, request: Request) -> QueryResponse:
     return QueryResponse.from_answer(result)
 
 
+def root_redirect() -> RedirectResponse:
+    """``GET /``: HTTP 307 to the web UI (relative ``Location``, no host in it)."""
+    return RedirectResponse(url=f"{UI_PATH}/", status_code=307)
+
+
 def job_status(job_id: str, request: Request) -> JobResponse:
     """One job by id; 404 for an unknown or malformed id (not 32 lowercase hex)."""
     if JOB_ID_PATTERN.fullmatch(job_id) is None:
@@ -672,6 +688,12 @@ def create_app(
     """
     app_settings = settings if settings is not None else get_settings()
     make_client = http_client_factory if http_client_factory is not None else default_http_client
+    # Fail before anything else is built: a missing UI folder must never be silent.
+    if not app_settings.web_dir.is_dir():
+        raise WebUiDirError(
+            f"Web UI folder not found: {app_settings.web_dir} "
+            "(set RAG_WEB_DIR to an existing folder)"
+        )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -815,5 +837,14 @@ def create_app(
             503: {"model": ErrorResponse, "description": "Retrieval or LLM unavailable"},
             504: {"model": ErrorResponse, "description": "The LLM timed out"},
         },
+    )
+    app.add_api_route(
+        "/", root_redirect, methods=["GET"], status_code=307, include_in_schema=False
+    )
+    # Static UI, mounted LAST so no API route is shadowed. It sits behind the same
+    # middleware (TrustedHost, body limit). StaticFiles refuses paths that resolve
+    # outside the folder; html=True serves index.html for /ui/.
+    app.mount(
+        UI_PATH, StaticFiles(directory=app_settings.web_dir, html=True), name="ui"
     )
     return app

@@ -93,6 +93,10 @@
 - Phase 12 Step C2 (POST /upload): COMPLETE (commit 529a262)
 - Phase 12 Close (regression check + docs): COMPLETE (2026-11-29)
 - Phase 12 (reliability and security): COMPLETE (2026-11-29)
+- Phase 13 Step 0 (read-only inventory for the web UI + Vercel/tunnel
+  deployment): COMPLETE (2026-11-29)
+- Phase 13 Step A (static UI served by FastAPI at /ui + query panel, local
+  only): COMPLETE (2026-11-29), browser check by the user pending
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -592,6 +596,51 @@
   branches, api/documents 100% (no branches), api/limits 100% / 95.45%,
   api/upload 95.08% / 100%, path_redaction 90.48% / 100%
 - 1842 pytest tests passing
+- Phase 13 Step 0 (read-only, installed sources + in-process probe without
+  lifespan): Starlette 1.10.0 StaticFiles / FileResponse use only anyio
+  (aiofiles not installed, not needed); CORSMiddleware installed, no CORS
+  configured (OPTIONS /query -> 405); TrustedHostMiddleware accepts
+  "*.trycloudflare.com" (abc-def / a.b.trycloudflare.com allowed;
+  trycloudflare.com, eviltrycloudflare.com, *.trycloudflare.com.evil.example
+  refused) and the settings validator accepts it ("*" alone refused);
+  ServerErrorMiddleware is always outermost (a 500 can never carry CORS
+  headers); a CORS preflight asking for x-admin-password without it in
+  allow_headers -> 400 "Disallowed CORS headers"; uvicorn 0.54 proxy headers
+  are ON by default with FORWARDED_ALLOW_IPS 127.0.0.1,::1, so a LOCAL caller
+  can set request.client.host via X-Forwarded-For; cloudflared and vercel CLI
+  not installed; node 24.14.1, npm 11.11.0
+- Phase 13 Step A (pytest, real web/ folder): GET /ui/ 200 text/html;
+  /ui/app.js, /ui/js/api.js, /ui/config.js application/javascript (Windows
+  mimetypes on this machine); /ui/styles.css text/css; GET / -> 307
+  Location /ui/; /ui -> 307 to /ui/; /ui/nothing 404; bad Host on /ui/ and /
+  -> 400; traversal (../, %2e%2e, %5c, js/../../, an absolute path, through
+  the client and as decoded ASGI paths) never returns pyproject.toml (404);
+  missing or non-folder RAG_WEB_DIR -> WebUiDirError from create_app; API
+  routes, middleware order, docs-off, /health keys and the /query 422 shape
+  unchanged; "/" not in the OpenAPI schema; no innerHTML / outerHTML /
+  insertAdjacentHTML / document.write / eval / new Function / string
+  setTimeout in web/ (scan proven to catch each one on samples); index.html
+  assets relative, no external URL in the served files
+- Phase 13 Step A node --test (Node 24.14.1 built-in runner, no packages,
+  web/tests/api.test.mjs): 25 tests passing (resolveApiBase incl.
+  localhost, 127.0.0.1, valid tunnel, http tunnel, trailing slash, path,
+  port, evil host, *.trycloudflare.com.evil.example, upper case, missing
+  param, null default; dedupeCitations; messageForStatus; parseErrorBody
+  JSON / plain text / HTML / empty; checkQuestion; viewForAnswer)
+- Phase 13 Step A staging (run 20261129-191001, real uvicorn, Lecture07
+  copied from data/eval/corpus because the live inbox held 0 PDFs): GET /
+  307 Location /ui/; /ui/ 200 text/html; /ui/app.js and /ui/js/api.js 200
+  application/javascript; /ui/styles.css 200 text/css; --path-as-is
+  traversal (../, %2e%2e, ..%5c) 404; Host evil.example -> 400 "Invalid host
+  header"; POST /ingest Lecture07 -> job succeeded (done, moved 1); golden
+  q05 -> answered citing Lecture07 p.4 and p.5 (26.2 s incl. Ollama cold
+  load); golden q14 -> not_found (0.48 s). Per-file live fingerprint: only
+  logs/app.log changed (shared staging/live log); every data file identical.
+  The staging server was stopped by killing the background task (no
+  "API stopped" line: not a clean shutdown)
+- Coverage (Phase 13 Step A, Phase 11 command): lines 98.29% (3332/3390),
+  branches 96.09% (738/768); api/app.py 100%
+- 1882 pytest tests passing
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -652,6 +701,18 @@
   had nothing older than 7 days)
 - 409 on a real server (pytest only; on staging the first upload had already
   moved to processed/, so the same name was accepted)
+- The web UI in a real browser (rendering, layout, narrow-screen stacking,
+  Thinking... state, error messages): pending the user's browser check
+  (Phase 13 Step A); app.js DOM code has no automated test (node tests cover
+  the pure helpers in js/api.js only)
+- The 130 s client timeout and the network-failure message in a browser
+  (logic unit-tested only)
+- JavaScript content type on other machines: Python mimetypes reads the
+  Windows registry (application/javascript here); a registry mapping .js to
+  text/plain would make browsers refuse the ES modules
+- CSP meta tag in index.html (connect-src 'self' https://*.trycloudflare.com)
+  not checked in a browser
+- Clean shutdown of the Step A staging run (stopped by killing the task)
 
 ## Files and responsibilities
 - AGENTS.md / CLAUDE.md: agent rules (CLAUDE.md imports AGENTS.md)
@@ -814,6 +875,17 @@
   test_jobs_retention.py, test_api_admin.py, test_api_upload.py
 - eval/results/answers/20261129-172816_all-minilm-l6-v2_600_120_llama3-2-3b.json:
   Phase 12 Close regression run
+- src/rag_pipeline/config.py also holds web_dir (RAG_WEB_DIR, default web,
+  resolved under project root)
+- src/rag_pipeline/api/app.py also holds UI_PATH ("/ui"), WebUiDirError,
+  root_redirect (GET / -> 307 /ui/) and the StaticFiles mount
+- web/: index.html (layout, CSP meta), styles.css (beige + white, system
+  fonts), app.js (ES module, query panel DOM), js/api.js (pure helpers:
+  resolveApiBase, isTunnelOrigin, dedupeCitations, citationLabel,
+  messageForStatus, parseErrorBody, checkQuestion, viewForAnswer,
+  formatSeconds), config.js (DEFAULT_API_BASE = null only),
+  tests/api.test.mjs (node --test)
+- tests/test_api_web.py
 
 ## Key decisions
 - Python 3.11 only; n8n 2.14.2 via npm -> FastAPI URL from n8n:
@@ -1084,11 +1156,65 @@
   silently; Pydantic validation is all-or-nothing; a dev-set improvement did not
   transfer to new pages; temperature 0 is not deterministic on GPU; mechanical
   checks prove the evidence is real page text, not that it defines the term
-- Web UI PLANNED (Phase 13), not implemented: premium beige + white design,
-  served by FastAPI as static HTML/CSS/JS (no new frontend framework). Left
-  side: query (open to everyone, no password). Right side: PDF upload (admin
-  only) + document list + job progress. The UI is a thin client: it only calls
+- Web UI (Phase 13): premium beige + white design, plain HTML/CSS/JS (no
+  framework, no npm, no CDN, system fonts only). Left side: query (open to
+  everyone, no password; Step A, IMPLEMENTED). Right side: PDF upload (admin
+  only) + document list + job progress (Step B, planned; Step A shows a
+  placeholder card without controls). The UI is a thin client: it only calls
   the FastAPI endpoints and never touches ChromaDB, SQLite or files directly.
+- Phase 13 deployment design (decided 2026-11-29 by the user): the same web/
+  folder is (1) served locally by FastAPI at /ui and (2) deployed to Vercel
+  as static files only (no Vercel Functions; Step D, planned). The backend
+  stays on this PC (127.0.0.1:8000) and is reached from Vercel through a
+  Cloudflare quick tunnel (random *.trycloudflare.com host, new on every
+  restart; Step C, planned). The PC must be on and the API + tunnel running
+  for the Vercel UI to work. Over the tunnel only POST /query (+ GET /health
+  if needed) is public; admin routes (/upload, /documents, /status, /ingest*)
+  stay localhost-only (refusal for tunnel requests: Step C, planned)
+- /ui mount (Step A): StaticFiles(directory=RAG_WEB_DIR, html=True) mounted
+  at /ui AFTER every API route (no route shadowed), behind the same
+  TrustedHost + body-limit middleware; GET / -> 307 /ui/ (relative Location,
+  not in the OpenAPI schema); a missing or non-folder RAG_WEB_DIR stops
+  create_app with WebUiDirError (explicit check before anything is built).
+  No new dependency (StaticFiles needs only anyio). Middleware order, routes,
+  docs-off and TrustedHost unchanged
+- All asset paths in web/ are relative (styles.css, app.js, ./js/api.js),
+  never starting with "/", so the same files work under /ui/ and at a Vercel
+  root
+- resolveApiBase rule (web/js/api.js): page host 127.0.0.1 or localhost ->
+  "" (same origin); else the ?api= value only if it matches
+  ^https://[a-z0-9-]+\.trycloudflare\.com$ (no path, port, trailing slash or
+  upper case); else config.js DEFAULT_API_BASE if it matches the same
+  pattern; else null -> "Backend not configured", Ask disabled
+- textContent rule: every server value (answer, filenames, messages) is
+  rendered with textContent / createElement; innerHTML, outerHTML,
+  insertAdjacentHTML, document.write, eval, new Function and string
+  setTimeout are banned in web/ (pytest scan). Raw response bodies and stack
+  traces are never shown: errors map to fixed messages by HTTP status;
+  non-JSON bodies (proxy HTML, the 400 "Invalid host header" text) are
+  handled without crashing. Client timeout 130 s (AbortController; server
+  LLM timeout 120 s). fetch uses credentials "omit"
+- Query view: answered -> answer + deduplicated citation list "filename
+  — page N" in order; not_found -> the server's fixed message;
+  no_citations / bad_citations / empty -> "Could not produce an answer
+  grounded in the documents."; timings.total_seconds shown small and muted
+- index.html carries a CSP meta tag (default-src 'self'; connect-src 'self'
+  https://*.trycloudflare.com; no inline script/style) and referrer
+  no-referrer
+- JavaScript tests use the built-in Node runner: node --test
+  "web/tests/*.test.mjs" (no packages, no package.json; .mjs test files).
+  web/tests/ is inside the served folder (harmless; exclude it from Vercel
+  in Step D)
+- Data fingerprints from Phase 13 on: a PER-FILE list (path | size |
+  mtime_ns | SHA-256) before and after, compared line by line, not only an
+  aggregate (Phase 13 Step 0 kept only the aggregate)
+- PLANNED, Step C (not implemented, not verified): Cloudflare quick tunnel
+  (cloudflared not installed; install needs approval), CORS for the Vercel
+  origin (CORSMiddleware is installed), tunnel-vs-local detection (options
+  from Step 0: Host header, Cf-* headers, a separate listening port;
+  request.client.host is spoofable locally via X-Forwarded-For), rate
+  limiting / in-flight cap for /query, CSRF fix for POST /ingest/scan
+- PLANNED, Step D (not implemented): Vercel static deploy of web/ only
 - Admin access IMPLEMENTED (Phase 12 Step C1, 9e532cc): one shared admin
   password; no accounts, no usernames, no login page. Only a scrypt hash is
   stored (RAG_ADMIN_PASSWORD_HASH, "scrypt$16384$8$1$<salt_b64>$<hash_b64>",
@@ -1376,6 +1502,14 @@ Windows 11, PowerShell 5.1
 - The answer evaluator is validated on one wrong example only
 - Facts and labels come from the project authors (not independent)
 - fact matching cannot see negation by itself; hand label is the final say
+- uvicorn proxy headers are on by default (trusted 127.0.0.1,::1): a local
+  caller can set request.client.host through X-Forwarded-For; never base
+  tunnel-vs-local or rate limits on it without care (Step C)
+- Once tunneled, /query exposes filenames, doc_ids and document content to
+  anyone with the URL; Cloudflare's ~100 s origin timeout is shorter than the
+  120 s LLM timeout (expect a Cloudflare 524 instead of our 504; inferred)
+- The UI's JavaScript MIME type depends on the Windows mimetypes registry
+- web/tests/ is served under /ui/tests/ (test code only, no secrets)
 
 ## Planned roadmap changes
 - Phase 12 (DONE 2026-11-29): admin password check, POST /upload (size limit,
@@ -1383,10 +1517,14 @@ Windows 11, PowerShell 5.1
   /documents, plus error-response hardening, request limits, exposure
   controls, PDF limits and jobs retention.
 - Phase 13 adds: the premium web UI described in Key decisions (OCR/Docker stay
-  optional).
+  optional). Step A (static UI at /ui + query panel, local) DONE 2026-11-29;
+  Step B admin panel, Step C tunnel + CORS + rate limit + CSRF, Step D Vercel
+  static deploy: planned.
 - Phase 14 adds: UI screenshots and a short demo in the README.
 
 ## Next precise task
-Phase 13 Step 0: read-only check for the web UI (static HTML/CSS/JS served by
-FastAPI as described in Key decisions; OCR and Docker optional). Phase 9 open
-items stay open.
+User: open http://127.0.0.1:8000/ui/ in a browser (Phase 13 Step A check),
+then push. Next step (only when the user starts it): Phase 13 Step B, admin
+panel on the right side (upload, document list, job progress; localhost
+only). Steps C (tunnel, CORS, rate limit, CSRF) and D (Vercel) follow.
+Phase 9 open items stay open.

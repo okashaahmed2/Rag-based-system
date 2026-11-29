@@ -282,6 +282,8 @@ golden set + SHA-256
 | POST /query | 200 / 422 / 502 / 503 / 504 | answer with citations and sources |
 | GET /documents | 200 / 401 / 429 / 503 | admin: every document from SQLite, updated_at newest first |
 | POST /upload | 202 / 401 / 409 / 413 / 422 / 429 / 503 | admin: save one PDF (multipart field "file") in the inbox and start its ingest job |
+| GET / | 307 | redirect to /ui/ (not in the OpenAPI schema) |
+| GET /ui/... | 200 / 404 | static web UI from RAG_WEB_DIR (Phase 13), mounted after every API route |
 
 Every path can also answer 400 (bad Host or invalid Content-Length), 413
 (body too large) and 500 (unhandled error).
@@ -441,20 +443,60 @@ extract_page_glossary(doc_id, page)
 - Not exposed by the API: the glossary failed its pre-registered test
   (2026-11-28). scripts/glossary_smoke.py runs it on the eval store only.
 
-## Planned: web UI (Phase 13, not implemented)
+## Web UI (Phase 13)
 
-The admin endpoints it will call are implemented (Phase 12, see API above):
+Plain HTML/CSS/JS in `web/` (no framework, no npm, no CDN, system fonts).
+One folder, two ways to serve it:
 
 ```
-Browser UI (static files served by FastAPI)
-  -> POST /query                                        (everyone)
-  -> POST /upload + X-Admin-Password (admin, implemented) -> data/inbox -> ingest job
-  -> GET /status/{job_id}, GET /documents + X-Admin-Password (implemented)
+LOCAL (Step A, implemented)
+  browser -> http://127.0.0.1:8000/  -307-> /ui/
+          -> /ui/* StaticFiles(RAG_WEB_DIR, html=True), behind TrustedHost + body limit
+          -> fetch("/query")  same origin (apiBase "")
+
+PUBLIC (planned: Step C tunnel, Step D Vercel)
+  browser -> https://<project>.vercel.app/   (static files only, no Functions)
+          -> fetch("https://<random>.trycloudflare.com/query")
+          -> Cloudflare quick tunnel -> cloudflared on this PC -> 127.0.0.1:8000
+  Only POST /query (+ GET /health if needed) public over the tunnel; admin routes
+  (/upload, /documents, /status, /ingest*) refused for tunnel requests,
+  working from localhost. The PC must be on; the tunnel host changes on
+  every restart.
 ```
 
-Security is enforced in the backend; the UI only shows or hides controls. The
-admin password stays in browser memory only (re-enter after a refresh).
+- Mount: `/ui` after every API route; a missing or non-folder `RAG_WEB_DIR`
+  (default `web`, resolved under the project root) stops `create_app`
+  (`WebUiDirError`). No middleware, route or docs-off change.
+- Files: `index.html` (two columns: query panel left, "Admin (local only)"
+  placeholder right; stacks below 860 px; CSP meta tag), `styles.css`,
+  `app.js` (ES module, DOM only), `js/api.js` (pure helpers, no DOM),
+  `config.js` (`export const DEFAULT_API_BASE = null;` only). Every asset
+  path is relative (never starts with "/").
+- Backend choice (`resolveApiBase`): page host 127.0.0.1/localhost -> ""
+  (same origin); else `?api=` if it is exactly
+  `^https://[a-z0-9-]+\.trycloudflare\.com$`; else `DEFAULT_API_BASE` if it
+  matches; else null ("Backend not configured", Ask disabled).
+- Query flow: textarea (1..1000 characters after trimming, client check only;
+  Enter = newline) -> POST {apiBase}/query {question} (130 s AbortController
+  timeout, credentials omit) -> answered: answer + deduplicated "filename —
+  page N" list; not_found: server message; no_citations / bad_citations /
+  empty: one neutral message; total_seconds small and muted. Errors map HTTP
+  status (and network / timeout) to fixed messages; non-JSON bodies are
+  handled; raw bodies are never shown.
+- Rendering rule: textContent / createElement only. innerHTML, outerHTML,
+  insertAdjacentHTML, document.write, eval, new Function and string
+  setTimeout are banned in `web/` (pytest scan).
+- Tests: `tests/test_api_web.py` (pytest) and `node --test
+  "web/tests/*.test.mjs"` (built-in Node runner, no packages).
+- Admin panel (Step B, planned) will call the Phase 12 endpoints from
+  localhost only: POST /upload, GET /documents, GET /status/{job_id} with
+  X-Admin-Password. Security is enforced in the backend; the UI only shows
+  or hides controls. The admin password stays in browser memory only
+  (re-enter after a refresh).
+- Planned, Step C: tunnel, CORS for the Vercel origin, tunnel-vs-local
+  detection, /query rate limit, CSRF fix for POST /ingest/scan. Step D:
+  Vercel deploy of web/ only.
 
 ## Local services
-n8n 127.0.0.1:5678 (npm, listens on ::) | FastAPI 127.0.0.1:8000 | Ollama 127.0.0.1:11434
+n8n 127.0.0.1:5678 (npm, listens on ::) | FastAPI 127.0.0.1:8000 (web UI at /ui/) | Ollama 127.0.0.1:11434
 (runs on the GTX 1080 Ti via CUDA)

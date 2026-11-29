@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.trycloudflare.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Document Q&amp;A</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1>Document Q&amp;A</h1>
+        <p class="tagline">Answers from your PDFs, with the page they came from.</p>
+      </div>
+    </div>
+    <p id="backend-status" class="backend-status" role="status"></p>
+  </header>
+
+  <main class="layout">
+    <section class="card query-card" aria-labelledby="query-title">
+      <h2 id="query-title">Ask a question</h2>
+      <form id="query-form" novalidate>
+        <label for="question" class="visually-hidden">Question</label>
+        <textarea id="question" name="question" rows="5" maxlength="4000"
+                  placeholder="For example: What is a decision tree?"
+                  autocomplete="off" spellcheck="true"></textarea>
+        <div class="form-row">
+          <span id="char-count" class="muted" aria-live="polite">0 / 1000</span>
+          <button id="ask-button" type="submit" class="button-primary">Ask</button>
+        </div>
+      </form>
+
+      <div id="result" class="result" aria-live="polite" hidden>
+        <p id="result-text" class="result-text"></p>
+        <div id="citations-block" class="citations" hidden>
+          <h3>Sources</h3>
+          <ul id="citations-list"></ul>
+        </div>
+        <p id="result-timing" class="muted small"></p>
+      </div>
+
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+
+    <aside class="card admin-card" aria-labelledby="admin-title">
+      <h2 id="admin-title">Admin (local only)</h2>
+      <p class="muted">Uploading PDFs and the document list will appear here.
+        They only work on this computer.</p>
+    </aside>
+  </main>
+
+  <footer class="site-footer muted small">
+    Answers come from a local model and may be wrong. Check the cited pages.
+  </footer>
+</body>
+</html>
