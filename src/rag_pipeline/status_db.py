@@ -27,6 +27,9 @@ Any other transition raises :class:`StatusStoreError` and changes nothing:
 every transition is a single conditional ``UPDATE ... WHERE <id> = ? AND
 status IN (...)`` inside an immediate transaction.
 
+Finished jobs older than the retention are deleted by
+:meth:`StatusStore.prune_finished_jobs` (active jobs and documents never).
+
 Schema versions (``PRAGMA user_version``): 1 = ``documents``; 2 = adds
 ``jobs``. :meth:`StatusStore.initialize` migrates 0 or 1 to 2 in one
 transaction; existing ``documents`` rows are never touched.
@@ -191,6 +194,12 @@ _SELECT_ACTIVE_JOB_IDS = "SELECT job_id, kind, status FROM jobs WHERE status IN 
 _RECOVER_ACTIVE_JOBS = (
     "UPDATE jobs SET status = 'failed', finished_at = ?, error_message = ? "
     "WHERE status IN ('queued', 'running')"
+)
+# Timestamps are UTC ISO 8601 with microseconds and "+00:00" (see _now), so a
+# text comparison orders them like the times they encode.
+_DELETE_OLD_FINISHED_JOBS = (
+    "DELETE FROM jobs WHERE status IN ('succeeded', 'failed') "
+    "AND finished_at IS NOT NULL AND finished_at < ?"
 )
 
 
@@ -383,11 +392,19 @@ class StatusStore:
 
     # --- connection handling ---------------------------------------------------
 
-    def _now(self) -> str:
+    def current_time(self) -> datetime:
+        """The store's current time (its injectable clock), in UTC.
+
+        Raises:
+            StatusStoreError: the clock returned a naive datetime.
+        """
         now = self._clock()
         if now.tzinfo is None:
             raise StatusStoreError("clock returned a naive datetime (no timezone)")
-        return now.astimezone(timezone.utc).isoformat(timespec="microseconds")
+        return now.astimezone(timezone.utc)
+
+    def _now(self) -> str:
+        return self.current_time().isoformat(timespec="microseconds")
 
     @contextmanager
     def _transaction(self, *, create: bool = False) -> Iterator[sqlite3.Connection]:
@@ -819,6 +836,25 @@ class StatusStore:
         """The ``queued`` or ``running`` job, or ``None`` if no job is active."""
         with self._transaction() as conn:
             return self._fetch_active_job(conn)
+
+    def prune_finished_jobs(self, older_than: datetime) -> int:
+        """Delete finished jobs (``succeeded``/``failed``) that finished before ``older_than``.
+
+        One immediate transaction. ``queued`` and ``running`` rows are never
+        deleted, however old; the ``documents`` table is never touched.
+        Returns the number of jobs deleted.
+
+        Raises:
+            StatusStoreError: ``older_than`` is naive (no timezone) or database error.
+        """
+        if older_than.tzinfo is None:
+            raise StatusStoreError("older_than must be timezone-aware")
+        cutoff = older_than.astimezone(timezone.utc).isoformat(timespec="microseconds")
+        with self._transaction() as conn:
+            deleted = conn.execute(_DELETE_OLD_FINISHED_JOBS, (cutoff,)).rowcount
+        if deleted:
+            logger.info("Pruned %d finished job(s) that finished before %s", deleted, cutoff)
+        return deleted
 
     def recover_interrupted_jobs(self) -> int:
         """Mark every ``queued`` or ``running`` job ``failed`` (idempotent).

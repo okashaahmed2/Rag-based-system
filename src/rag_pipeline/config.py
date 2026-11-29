@@ -48,6 +48,8 @@ MIN_QUERY_TOP_K = 1
 MAX_QUERY_TOP_K = 20
 #: Smallest allowed ``api_max_body_bytes`` setting.
 MIN_API_MAX_BODY_BYTES = 1024
+#: Smallest allowed ``job_retention_days`` setting.
+MIN_JOB_RETENTION_DAYS = 1
 #: Smallest allowed ``max_pdf_bytes`` / ``max_pdf_pages`` settings.
 MIN_MAX_PDF_BYTES = 1024
 MIN_MAX_PDF_PAGES = 1
@@ -97,6 +99,8 @@ class Settings(BaseSettings):
     max_pdf_bytes: int = 52_428_800
     #: Most pages a PDF may have; more -> failed, no page text extracted.
     max_pdf_pages: int = 500
+    #: Finished jobs are deleted this many days after they finished.
+    job_retention_days: int = 7
     #: Base URL of the local Ollama server (stored without a trailing slash).
     #: 127.0.0.1, not localhost: on Windows localhost resolves to ::1 first while
     #: Ollama listens on IPv4 only, measured at ~2.2 s extra per new connection.
@@ -174,6 +178,16 @@ class Settings(BaseSettings):
         """Require ``max_pdf_pages >= MIN_MAX_PDF_PAGES``."""
         if value < MIN_MAX_PDF_PAGES:
             raise ValueError(f"RAG_MAX_PDF_PAGES must be >= {MIN_MAX_PDF_PAGES}, got {value}")
+        return value
+
+    @field_validator("job_retention_days")
+    @classmethod
+    def _check_job_retention_days(cls, value: int) -> int:
+        """Require ``job_retention_days >= MIN_JOB_RETENTION_DAYS``."""
+        if value < MIN_JOB_RETENTION_DAYS:
+            raise ValueError(
+                f"RAG_JOB_RETENTION_DAYS must be >= {MIN_JOB_RETENTION_DAYS}, got {value}"
+            )
         return value
 
     @field_validator("ollama_base_url")

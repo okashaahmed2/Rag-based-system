@@ -69,7 +69,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from rag_pipeline.answering import AnswerStatus, RagAnswer, answer_question
 
-from rag_pipeline.api.jobs import InboxRunner, SingleFileRunner, run_ingest_job, run_job
+from rag_pipeline.api.jobs import (
+    InboxRunner,
+    SingleFileRunner,
+    prune_old_jobs,
+    run_ingest_job,
+    run_job,
+)
 from rag_pipeline.api.limits import BodySizeLimitMiddleware
 from rag_pipeline.api.validation import (
     FILE_NOT_FOUND,
@@ -672,6 +678,8 @@ def create_app(
             logger.error("API startup failed, server not started: job recovery failed: %s", exc)
             raise
         logger.info("Startup recovery: %d interrupted job(s) marked failed", recovered_jobs)
+        # After the recovery, so jobs it just marked failed are kept (they finished now).
+        prune_old_jobs(ingest_context.store, app_settings.job_retention_days)
         http_client = make_client(app_settings)
         app.state.pipeline = ApiState(
             settings=app_settings,

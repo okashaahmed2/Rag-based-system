@@ -13,6 +13,11 @@ The job's own ``error_message`` (stored and shown by ``GET /status``) is only
 can hold local paths or OS error text. The full message and traceback go to
 the log. Per-file summary errors are kept, with paths replaced by file names.
 
+After the job's final state is recorded, finished jobs older than
+``RAG_JOB_RETENTION_DAYS`` are pruned (:func:`prune_old_jobs`); the job that
+just finished is never among them, so ``GET /status`` can still read it. A
+prune failure is only a WARNING.
+
 A failure to record the job's own state (:class:`StatusStoreError` from the
 store) is logged as CRITICAL and never re-raised: there is no caller left to
 tell. If recording success fails, the job is marked ``failed`` instead, so it
@@ -30,6 +35,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -37,7 +43,7 @@ from rag_pipeline.config import Settings
 from rag_pipeline.inbox_ingestion import InboxRunReport
 from rag_pipeline.ingestion import IngestContext, IngestOutcome, IngestResult
 from rag_pipeline.path_redaction import replace_paths
-from rag_pipeline.status_db import StatusStoreError
+from rag_pipeline.status_db import StatusStore, StatusStoreError
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +120,20 @@ def summary_from_report(report: InboxRunReport, duration_seconds: float) -> dict
     }
 
 
+def prune_old_jobs(store: StatusStore, retention_days: int) -> int | None:
+    """Delete finished jobs older than ``retention_days`` (by the store's clock).
+
+    Never raises for a store problem: a failure is logged WARNING and ``None``
+    is returned, so pruning can never fail a job, a request or startup.
+    """
+    try:
+        cutoff = store.current_time() - timedelta(days=retention_days)
+        return store.prune_finished_jobs(cutoff)
+    except StatusStoreError as exc:
+        logger.warning("Pruning finished jobs failed (kept them): %s", exc)
+        return None
+
+
 def _mark_failed(context: IngestContext, job_id: str, message: str) -> None:
     try:
         context.store.mark_job_failed(job_id, message)
@@ -176,7 +196,8 @@ def run_job(
     settings: Settings,
     inbox_runner: InboxRunner,
 ) -> None:
-    """Run one scan job to completion; never raises for an ordinary exception."""
+    """Run one scan job to completion, then prune old jobs; never raises for an
+    ordinary exception."""
     _run_work(
         job_id,
         context,
@@ -190,6 +211,7 @@ def run_job(
             settings.needs_ocr_dir,
         ),
     )
+    prune_old_jobs(context.store, settings.job_retention_days)
 
 
 def run_ingest_job(
@@ -199,8 +221,8 @@ def run_ingest_job(
     single_file_runner: SingleFileRunner,
     filename: str,
 ) -> None:
-    """Run one single-file ingest job (``filename`` in the inbox); never raises for an
-    ordinary exception."""
+    """Run one single-file ingest job (``filename`` in the inbox), then prune old
+    jobs; never raises for an ordinary exception."""
     _run_work(
         job_id,
         context,
@@ -215,3 +237,4 @@ def run_ingest_job(
             inbox_dir=settings.inbox_dir,
         ),
     )
+    prune_old_jobs(context.store, settings.job_retention_days)
