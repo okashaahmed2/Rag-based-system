@@ -53,7 +53,7 @@ function updateControls() {
 
 function clearOutput() {
   result.hidden = true;
-  result.classList.remove("answered", "not-found", "neutral");
+  result.classList.remove("answered", "not-found", "neutral", "smalltalk");
   resultText.replaceChildren();
   citationsList.replaceChildren();
   citationsBlock.hidden = true;

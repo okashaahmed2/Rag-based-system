@@ -52,6 +52,7 @@ URL, a traceback or a submitted value (logs may keep full detail):
 
 from __future__ import annotations
 
+import enum
 import functools
 import logging
 import mimetypes
@@ -119,6 +120,7 @@ from rag_pipeline.llm import (
 )
 from rag_pipeline.logging_config import setup_logging
 from rag_pipeline.retrieval import RetrievalContext, RetrievalError
+from rag_pipeline.smalltalk import REPLIES, classify_smalltalk, strip_leading_greeting
 from rag_pipeline.status_db import (
     DocumentStatus,
     JobKind,
@@ -315,15 +317,28 @@ class QueryTimings(BaseModel):
     eval_seconds: float | None
 
 
+class QueryStatus(str, enum.Enum):
+    """``POST /query`` status: every :class:`AnswerStatus` value plus ``smalltalk``."""
+
+    ANSWERED = AnswerStatus.ANSWERED.value
+    NOT_FOUND = AnswerStatus.NOT_FOUND.value
+    NO_CITATIONS = AnswerStatus.NO_CITATIONS.value
+    BAD_CITATIONS = AnswerStatus.BAD_CITATIONS.value
+    EMPTY = AnswerStatus.EMPTY.value
+    #: The message was only small talk: fixed reply, no retrieval, no LLM.
+    SMALLTALK = "smalltalk"
+
+
 class QueryResponse(BaseModel):
     """``POST /query`` (HTTP 200).
 
     ``answer`` fails closed: the model text only when ``status`` is
-    ``answered``, the fixed not-found message for ``not_found``, otherwise
-    ``null``. ``citations`` is empty unless ``status`` is ``answered``.
+    ``answered``, the fixed not-found message for ``not_found``, the fixed
+    reply for ``smalltalk``, otherwise ``null``. ``citations`` is empty
+    unless ``status`` is ``answered``.
     """
 
-    status: AnswerStatus
+    status: QueryStatus
     answer: str | None
     citations: list[QueryCitation]
     sources: list[QuerySource]
@@ -367,7 +382,7 @@ class QueryResponse(BaseModel):
             eval_seconds=result.eval_seconds if called else None,
         )
         return cls(
-            status=result.status,
+            status=QueryStatus(result.status.value),
             answer=answer,
             citations=citations,
             sources=sources,
@@ -376,6 +391,26 @@ class QueryResponse(BaseModel):
             truncated=result.truncated,
             thinking_leaked=result.thinking_leaked,
             timings=timings,
+        )
+
+    @classmethod
+    def smalltalk(cls, reply: str, top_k: int, total_seconds: float) -> QueryResponse:
+        """The fixed small-talk reply: nothing retrieved, LLM not called."""
+        return cls(
+            status=QueryStatus.SMALLTALK,
+            answer=reply,
+            citations=[],
+            sources=[],
+            llm_called=False,
+            top_k=top_k,
+            truncated=False,
+            thinking_leaked=False,
+            timings=QueryTimings(
+                total_seconds=total_seconds,
+                load_seconds=None,
+                prompt_eval_seconds=None,
+                eval_seconds=None,
+            ),
         )
 
 
@@ -618,13 +653,28 @@ def ingest_file(
 def query(body: QueryRequest, request: Request) -> QueryResponse:
     """Answer a question from the ``done`` documents, with citations.
 
+    Small-talk gate first (:mod:`rag_pipeline.smalltalk`, before any
+    retrieval, also with no done documents): a message that is only small
+    talk gets the fixed reply of its category (``status`` ``smalltalk``, no
+    retrieval, no LLM). Otherwise an opening greeting followed by ``, ! . -``
+    is removed and the rest goes through the normal pipeline.
+
     Uses the shared Ollama client. Known failures map to fixed messages
     (:data:`QUERY_ERRORS`); the question is never logged or echoed.
     """
     state = get_api_state(request)
+    started = time.perf_counter()
+    category = classify_smalltalk(body.question)
+    if category is not None:
+        logger.info("Query: smalltalk category=%s", category)
+        top_k = body.top_k if body.top_k is not None else state.settings.query_top_k
+        return QueryResponse.smalltalk(REPLIES[category], top_k, time.perf_counter() - started)
+    question = strip_leading_greeting(body.question)
+    if question != body.question:
+        logger.info("Query: leading greeting stripped")
     try:
         result = answer_question(
-            body.question,
+            question,
             state.retrieval_context,
             state.settings,
             top_k=body.top_k,

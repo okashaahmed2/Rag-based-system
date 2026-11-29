@@ -326,8 +326,31 @@ ServerErrorMiddleware (Starlette; runs handle_unexpected_error)
 - /ingest accepts only a plain file name: format errors -> 422, not a regular
   file directly in the inbox -> 404, both before any job exists; messages never
   echo the name or a path. Job summaries replace local paths by file names.
+- /query flow with the small-talk gate (Phase 13):
+
+```
+POST /query {question}
+  -> classify_smalltalk(question)          (src/rag_pipeline/smalltalk.py; pure, <= 60 chars)
+       category -> 200 status "smalltalk", fixed English reply, citations [],
+                   sources [], llm_called false, only total_seconds measured
+                   (no retrieval, no LLM, also with 0 done documents)
+  -> strip_leading_greeting(question)      "hello, what is svm" -> "what is svm"
+                                           (greeting + , ! . - + non-empty rest only)
+  -> answer_question (retrieve -> Ollama -> check_answer), unchanged
+```
+
+  Status values: QueryStatus = AnswerStatus values + "smalltalk" (the
+  evaluator and check_answer never see "smalltalk"). Categories: about >
+  how_are_you > thanks > bye > greeting > ack (priority), English and Roman
+  Urdu phrases, filler words ignored, both sides normalized (casefold,
+  punctuation / emoji removed, letter runs collapsed). Logs: only the
+  category or "leading greeting stripped". Rule-based on purpose, not an LLM
+  router: an LLM deciding "chat or question" could skip retrieval or answer
+  from outside knowledge (grounding), and every greeting would cost a GPU
+  call that anyone could trigger over the planned public tunnel.
 - /query fails closed: answer text only for answered, the fixed not-found
-  message for not_found, null for no_citations / bad_citations / empty;
+  message for not_found, the fixed reply for smalltalk, null for
+  no_citations / bad_citations / empty;
   "not found" is HTTP 200. Errors: retrieval 503, LLM unavailable or model
   missing 503, invalid LLM response 502, LLM timeout 504; anything else 500
   (fixed body). No retry of Ollama calls (n8n retries ingestion calls; /query
@@ -493,7 +516,8 @@ PUBLIC (planned: Step C tunnel, Step D Vercel)
   and while a request runs (`keyAction`) -> POST {apiBase}/query {question}
   (130 s AbortController timeout, credentials omit) -> answered: answer with
   superscript source markers + numbered, deduplicated "filename — page N"
-  list; not_found: server message; no_citations / bad_citations / empty: one
+  list; not_found: server message; smalltalk: the server reply in the
+  normal answer style, no Sources block, no markers; no_citations / bad_citations / empty: one
   neutral message; total_seconds small and muted. Errors map HTTP status
   (and network / timeout) to fixed messages; non-JSON bodies are handled;
   raw bodies are never shown.

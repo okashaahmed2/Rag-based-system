@@ -175,7 +175,7 @@ export function checkQuestion(raw) {
  * What to show for a 200 /query body.
  *
  * @param {unknown} body parsed JSON
- * @returns {{kind: "answered"|"not_found"|"neutral"|"invalid", text: string,
+ * @returns {{kind: "answered"|"not_found"|"smalltalk"|"neutral"|"invalid", text: string,
  *   citations: {filename: string, page_number: number}[], seconds: number|null,
  *   segments: ({type: "text", text: string}|{type: "marker", n: number})[]}}
  *   segments: the answer split by splitAnswerWithMarkers (answered only;
@@ -207,6 +207,10 @@ function baseViewForAnswer(body) {
   }
   if (body.status === "not_found" && typeof body.answer === "string") {
     return { kind: "not_found", text: body.answer, citations: [], seconds };
+  }
+  if (body.status === "smalltalk" && typeof body.answer === "string") {
+    // Fixed server reply: normal answer style, no sources, no markers.
+    return { kind: "smalltalk", text: body.answer, citations: [], seconds };
   }
   if (["no_citations", "bad_citations", "empty"].includes(body.status)) {
     return { kind: "neutral", text: NEUTRAL_MESSAGE, citations: [], seconds };

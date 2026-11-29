@@ -222,6 +222,39 @@ test("not_found shows the server message", () => {
   assert.deepEqual(view.citations, []);
 });
 
+test("smalltalk shows the server reply without sources or markers", () => {
+  const reply = "Hello! Ask me anything about your documents — every answer comes with the page it came from.";
+  const view = viewForAnswer({
+    status: "smalltalk",
+    answer: reply,
+    citations: [],
+    sources: [],
+    llm_called: false,
+    top_k: 5,
+    truncated: false,
+    thinking_leaked: false,
+    timings: { total_seconds: 0.0001, load_seconds: null, prompt_eval_seconds: null, eval_seconds: null },
+  });
+  assert.deepEqual(view, {
+    kind: "smalltalk",
+    text: reply,
+    citations: [],
+    seconds: 0.0001,
+    segments: [{ type: "text", text: reply }],
+  });
+});
+
+test("smalltalk ignores citations and [S#] text even if present", () => {
+  const view = viewForAnswer({ ...answered, status: "smalltalk", answer: "Hi [S1]" });
+  assert.equal(view.kind, "smalltalk");
+  assert.deepEqual(view.citations, []);
+  assert.deepEqual(view.segments, [{ type: "text", text: "Hi [S1]" }]);
+});
+
+test("smalltalk without a string answer is invalid", () => {
+  assert.equal(viewForAnswer({ ...answered, status: "smalltalk", answer: null }).kind, "invalid");
+});
+
 test("ungrounded statuses show the neutral message", () => {
   for (const status of ["no_citations", "bad_citations", "empty"]) {
     const view = viewForAnswer({ ...answered, status, answer: null });

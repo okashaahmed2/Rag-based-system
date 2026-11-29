@@ -105,6 +105,8 @@
 - Phase 13 English post-check + one retry (attempt 2, pre-registered
   cc1d376): FAIL on conditions 2 and 4 (2026-11-29); code restored. Language
   attempts are CLOSED for llama3.2:3b
+- Phase 13 small-talk handler (option A, rule-based, no LLM): COMPLETE
+  (2026-11-29); live API restart needed to load it
 - Next: see Next precise task
 
 ## Verified (with evidence)
@@ -700,6 +702,28 @@
   probe without retry; the retry code had 1942 pytest tests passing (incl.
   tests/test_english_retry.py, deleted with the restore). Live data per-file
   fingerprint identical before/after (23 entries)
+- Small-talk gate (pytest, TestClient, stub model, mocked Ollama): every
+  phrase of the 6 categories -> its category (also upper case + "!");
+  hellooo / salaaam / shukriyaa, "Hello!!", "salam" + emoji, filler words
+  ("hello bhai", "hi there", "shukriya ji"), priority ("hi how are you" ->
+  how_are_you, "hello thanks" -> thanks); 11 RAG questions from the task
+  (e.g. "hello, what is svm", "help me understand k-means", "SVM kya hai?",
+  "thanks, now explain knn") and a 61-character greeting string -> not small
+  talk; all 15 golden questions are not small talk AND strip_leading_greeting
+  leaves them unchanged (so golden answers cannot change; no LLM run);
+  /query small talk -> status smalltalk, answer_question and Ollama never
+  called (spies), also with 0 done documents; "hello, what is svm" ->
+  retrieval receives "what is svm"; logs hold only the category / "leading
+  greeting stripped". No cross-category collisions after normalization
+  (COLLISIONS == ()); "ji" / "jee" are both filler words and ack phrases
+  (phrases are matched before fillers, so "ji" alone = ack). node: 50 tests.
+  Live API not touched (old code until restart); per-file fingerprint
+  identical (23 entries)
+- Coverage (small-talk handler, Phase 11 command): lines 98.28% (3431/3491),
+  branches 96.04% (776/808); smalltalk.py 96% (the collision branch is never
+  taken with the current lists; non-str input to strip_leading_greeting
+  untested); api/app.py 100%
+- 2170 pytest tests passing; 50 node tests passing
 
 ## Not yet verified / incomplete
 - Real log rotation at ~1 MB
@@ -951,6 +975,10 @@
   appendTranscript, splitAnswerWithMarkers), config.js (DEFAULT_API_BASE =
   null only), tests/api.test.mjs + tests/interaction.test.mjs (node --test)
 - tests/test_api_web.py
+- src/rag_pipeline/smalltalk.py: normalize, classify_smalltalk,
+  strip_leading_greeting, PHRASES, FILLER_WORDS, REPLIES, PRIORITY,
+  MAX_SMALLTALK_CHARS, COLLISIONS; src/rag_pipeline/api/app.py also holds
+  QueryStatus and QueryResponse.smalltalk; tests/test_smalltalk.py
 - scripts/roman_urdu_flag.py (roman_urdu_flag, flag_answers_file; CLI on an
   answers.jsonl), tests/test_roman_urdu_flag.py
 - eval/results/answers/20261129-192847_all-minilm-l6-v2_600_120_llama3-2-3b.json
@@ -1279,6 +1307,36 @@
   numbers on the same file + page share one number; S numbers that are not
   among the citations are dropped (spacing repaired); repeated markers with
   nothing between collapse; spaces before a marker are removed
+- Small-talk gate (Phase 13, option A: rule-based, NO LLM): POST /query
+  first calls smalltalk.classify_smalltalk(question), before any retrieval
+  (also before the "no done documents" path). A message that is only small
+  talk -> HTTP 200, status "smalltalk", the fixed English reply of its
+  category (greeting, how_are_you, thanks, bye, about, ack), citations [],
+  sources [], llm_called false, truncated / thinking_leaked false,
+  timings.total_seconds measured, the other timings null. Otherwise
+  strip_leading_greeting removes an opening greeting phrase that is
+  immediately followed by , ! . or - (optional spaces) when a non-empty
+  question follows ("hello, what is svm" -> "what is svm"; "hi what is svm"
+  and "hi there, what is svm" are NOT stripped); the rest of the pipeline is
+  unchanged. Logs hold only the category or "leading greeting stripped".
+  Phrase lists, filler words and replies live in src/rag_pipeline/smalltalk.py
+  (PHRASES, FILLER_WORDS, REPLIES; pinned by tests/test_smalltalk.py).
+  Matching: normalize (NFC, casefold, delete P*/S*/C*/Mn characters incl.
+  emoji, collapse whitespace, collapse every run of one letter: "hellooo" ==
+  "helo") on both sides; raw text <= 60 characters; tokens read left to
+  right, the longest known phrase starting at each position wins, otherwise
+  the token must be a filler word; at least one phrase must match; priority
+  about > how_are_you > thanks > bye > greeting > ack. A cross-category
+  collision would go to the higher-priority category (none exist today).
+  The response status type is QueryStatus (AnswerStatus values +
+  "smalltalk"); AnswerStatus, check_answer and the evaluator are unchanged.
+  Why not an LLM router: (1) grounding would break: a model deciding "this
+  is chat" could answer from outside knowledge or skip retrieval for a real
+  question, and the Phase 13 language attempts showed llama3.2:3b adds
+  outside facts when asked to do more than answer from sources; (2) every
+  "hi" would cost a GPU call, and over the planned public tunnel anyone could
+  use small talk to burn the GPU; the rule-based gate costs microseconds and
+  never reaches retrieval or the LLM
 - MIME fix (Step B1): create_app calls mimetypes.add_type("text/javascript",
   ".js" / ".mjs") and add_type("text/css", ".css") before the /ui mount, so
   content types no longer depend on the Windows registry (process-wide,
@@ -1758,7 +1816,8 @@ Windows 11, PowerShell 5.1
 - Phase 14 adds: UI screenshots and a short demo in the README.
 
 ## Next precise task
-User: restart the live API (the MIME fix needs a restart), open
+User: restart the live API (the MIME fix and the small-talk gate need a
+restart), open
 http://127.0.0.1:8000/ui/ in Chrome/Edge (voice) and Firefox (mic hidden),
 check Step B1, then push. The answer language rule is closed (FAIL, prompt
 unchanged); the regression baseline stays 20261129-172816. Next step (only
