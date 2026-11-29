@@ -138,6 +138,8 @@ def settings_for(tmp_path: Path, **overrides: Any) -> Settings:
         "log_dir": tmp_path / "logs",
         "embedding_model_name": MODEL_NAME,
         "llm_model": LLM_MODEL,
+        # TestClient sends "Host: testserver"; allowed via settings, never via the default.
+        "api_allowed_hosts": ["testserver"],
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -341,6 +343,7 @@ def test_settings_default_to_get_settings(
     monkeypatch.setenv("RAG_PROJECT_ROOT", str(tmp_path))
     monkeypatch.setenv("RAG_EMBEDDING_MODEL_NAME", MODEL_NAME)
     monkeypatch.setenv("RAG_CHROMA_COLLECTION_NAME", "env_chunks")
+    monkeypatch.setenv("RAG_API_ALLOWED_HOSTS", '["testserver"]')
     app = create_app(
         model_loader=SpyLoader(),
         http_client_factory=ClientFactory(ollama_ok()),
@@ -385,7 +388,7 @@ def test_health_degraded_when_ollama_is_unreachable(tmp_path: Path) -> None:
     assert body["status"] == "degraded"
     assert body["ollama"]["reachable"] is False
     assert body["ollama"]["model_available"] is False
-    assert "not running" in body["ollama"]["error"]
+    assert body["ollama"]["error"] == "unavailable"
 
 
 def test_health_degraded_when_model_is_missing(tmp_path: Path) -> None:
@@ -399,7 +402,7 @@ def test_health_degraded_when_model_is_missing(tmp_path: Path) -> None:
     assert body["status"] == "degraded"
     assert body["ollama"]["reachable"] is True
     assert body["ollama"]["model_available"] is False
-    assert "ollama pull" in body["ollama"]["error"]
+    assert body["ollama"]["error"] == "model_not_found"
 
 
 def test_health_degraded_when_ollama_returns_http_error(tmp_path: Path) -> None:
@@ -413,7 +416,7 @@ def test_health_degraded_when_ollama_returns_http_error(tmp_path: Path) -> None:
     assert body["status"] == "degraded"
     assert body["ollama"]["reachable"] is True
     assert body["ollama"]["model_available"] is False
-    assert "HTTP 500" in body["ollama"]["error"]
+    assert body["ollama"]["error"] == "bad_response"
 
 
 def test_health_degraded_when_ollama_times_out(tmp_path: Path) -> None:
@@ -428,6 +431,7 @@ def test_health_degraded_when_ollama_times_out(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert response.json()["status"] == "degraded"
     assert response.json()["ollama"]["reachable"] is False
+    assert response.json()["ollama"]["error"] == "timeout"
 
 
 def test_health_reports_chunk_count(tmp_path: Path) -> None:

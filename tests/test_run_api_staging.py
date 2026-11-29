@@ -218,8 +218,6 @@ def test_overrides_are_exactly_the_expected_rag_values(tmp_path: Path) -> None:
         "RAG_NEEDS_OCR_DIR": str(run_dir / "needs_ocr"),
         "RAG_CHROMA_PATH": str(run_dir / "chroma"),
         "RAG_STATUS_DB_PATH": str(run_dir / "status.db"),
-        "RAG_API_HOST": "127.0.0.1",
-        "RAG_API_PORT": "8000",
     }
 
 
@@ -244,8 +242,6 @@ def test_overrides_are_read_by_settings(project: Path, monkeypatch: pytest.Monke
     assert settings.needs_ocr_dir == run_dir / "needs_ocr"
     assert settings.chroma_path == run_dir / "chroma"
     assert settings.status_db_path == run_dir / "status.db"
-    assert settings.api_host == "127.0.0.1"
-    assert settings.api_port == 8000
 
 
 def test_child_env_is_base_plus_overrides_only(project: Path) -> None:
@@ -256,10 +252,8 @@ def test_child_env_is_base_plus_overrides_only(project: Path) -> None:
     (_, env, _) = runner.calls[0]
     run_dir = project / "data" / "staging" / RUN
     assert env == {**base, **staging.build_overrides(run_dir)}
-    assert {k for k in env if k.startswith("RAG_")} == PATH_ENV_NAMES | {
-        "RAG_API_HOST",
-        "RAG_API_PORT",
-    }
+    assert {k for k in env if k.startswith("RAG_")} == PATH_ENV_NAMES
+    assert "RAG_API_HOST" not in env and "RAG_API_PORT" not in env
 
 
 def test_child_env_overrides_win_over_inherited_rag_values(project: Path) -> None:

@@ -8,6 +8,11 @@ the same lifecycle and error handling::
     queued -> running -> work (runner) -> succeeded (summary)
                                        -> failed ("ExceptionType: message")
 
+The job's own ``error_message`` (stored and shown by ``GET /status``) is only
+``"<ExceptionType> (see logs)"`` (:func:`job_error_message`): exception texts
+can hold local paths or OS error text. The full message and traceback go to
+the log. Per-file summary errors are kept, with paths replaced by file names.
+
 A failure to record the job's own state (:class:`StatusStoreError` from the
 store) is logged as CRITICAL and never re-raised: there is no caller left to
 tell. If recording success fails, the job is marked ``failed`` instead, so it
@@ -57,6 +62,11 @@ class SingleFileRunner(Protocol):
 MAX_SUMMARY_FILES = 200
 #: Longest per-file error string kept in a summary.
 MAX_SUMMARY_ERROR_CHARS = 300
+
+
+def job_error_message(exc: BaseException) -> str:
+    """The job-level error stored for ``exc``: its type name only, never its text."""
+    return f"{type(exc).__name__} (see logs)"
 
 
 def _trim(text: str, limit: int = MAX_SUMMARY_ERROR_CHARS) -> str:
@@ -171,14 +181,14 @@ def _run_work(
         logger.exception(
             "Job %s: %s crashed after %.2f s", job_id, label, time.perf_counter() - started
         )
-        _mark_failed(context, job_id, f"{type(exc).__name__}: {exc}")
+        _mark_failed(context, job_id, job_error_message(exc))
         return
 
     try:
         context.store.mark_job_succeeded(job_id, summary)
     except StatusStoreError as exc:
         logger.critical("Job %s: finished but could not record success: %s", job_id, exc)
-        _mark_failed(context, job_id, f"could not record success: {exc}")
+        _mark_failed(context, job_id, job_error_message(exc))
         return
     logger.info(
         "Job %s: succeeded in %.2f s, outcomes %s",

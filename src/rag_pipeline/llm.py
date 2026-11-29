@@ -227,11 +227,19 @@ def _send(
     path: str,
     settings: Settings,
     payload: dict[str, Any] | None = None,
+    *,
+    timeout: float | None = None,
 ) -> httpx.Response:
-    """Send one request, mapping transport failures to :class:`LLMError` subclasses."""
+    """Send one request, mapping transport failures to :class:`LLMError` subclasses.
+
+    ``timeout`` (seconds, all phases) overrides the client's timeout for this
+    request only; ``None`` sends the request exactly as before (client timeout).
+    """
     url = f"{settings.ollama_base_url}{path}"
+    effective_timeout = settings.llm_timeout_seconds if timeout is None else timeout
+    extra: dict[str, Any] = {} if timeout is None else {"timeout": httpx.Timeout(timeout)}
     try:
-        return client.request(method, url, json=payload)
+        return client.request(method, url, json=payload, **extra)
     except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
         logger.error(
             "Ollama unreachable at %s (%s %s): %s", settings.ollama_base_url, method, path, exc
@@ -244,11 +252,11 @@ def _send(
             "Ollama request %s %s timed out after %.1f s",
             method,
             path,
-            settings.llm_timeout_seconds,
+            effective_timeout,
         )
+        setting = " (RAG_LLM_TIMEOUT_SECONDS)" if timeout is None else ""
         raise LLMTimeoutError(
-            f"Ollama did not answer {method} {path} within "
-            f"{settings.llm_timeout_seconds} s (RAG_LLM_TIMEOUT_SECONDS)"
+            f"Ollama did not answer {method} {path} within {effective_timeout} s{setting}"
         ) from exc
     except httpx.TransportError as exc:
         logger.error("Ollama transport error on %s %s: %s", method, path, exc)
@@ -444,8 +452,17 @@ def _is_installed(model: str, installed: Sequence[str]) -> bool:
     return any(name in candidates for name in installed)
 
 
-def check_ollama(settings: Settings, *, client: httpx.Client | None = None) -> dict[str, Any]:
+def check_ollama(
+    settings: Settings,
+    *,
+    client: httpx.Client | None = None,
+    timeout: float | None = None,
+) -> dict[str, Any]:
     """Check that Ollama is reachable and the configured model is installed.
+
+    ``timeout`` (seconds, applied to each of the two requests) overrides the
+    client's timeout, so a health check need not wait the long answer timeout;
+    ``None`` keeps the client's timeout.
 
     Returns:
         ``{"base_url", "version", "model", "model_present", "installed_models"}``;
@@ -458,8 +475,12 @@ def check_ollama(settings: Settings, *, client: httpx.Client | None = None) -> d
         LLMResponseError: bad status, invalid JSON or missing fields.
     """
     with _client_scope(settings, client) as http:
-        version_data = _json_object(_send(http, "GET", "/api/version", settings), "/api/version")
-        tags_data = _json_object(_send(http, "GET", "/api/tags", settings), "/api/tags")
+        version_data = _json_object(
+            _send(http, "GET", "/api/version", settings, timeout=timeout), "/api/version"
+        )
+        tags_data = _json_object(
+            _send(http, "GET", "/api/tags", settings, timeout=timeout), "/api/tags"
+        )
     version = version_data.get("version")
     if not isinstance(version, str) or not version:
         raise LLMResponseError("Ollama /api/version response has no 'version'")

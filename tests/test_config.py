@@ -267,51 +267,77 @@ def test_relative_needs_ocr_dir_resolves_under_project_root(tmp_path: Path) -> N
     assert settings.needs_ocr_dir == tmp_path / "ocr"
 
 
-def test_api_settings_defaults() -> None:
+def test_bind_address_is_not_a_setting() -> None:
+    assert not {"api_host", "api_port"} & set(Settings.model_fields)
+
+
+def test_old_api_host_and_port_in_env_file_are_ignored(tmp_path: Path) -> None:
+    """An old .env with RAG_API_HOST / RAG_API_PORT (even invalid) must not break startup."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "RAG_API_HOST=0.0.0.0\nRAG_API_PORT=not-a-port\nRAG_QUERY_TOP_K=7\n", encoding="utf-8"
+    )
+
+    settings = Settings(_env_file=env_file)
+
+    assert Settings.model_config["extra"] == "ignore"
+    assert settings.query_top_k == 7  # the file was read
+    assert not hasattr(settings, "api_host") and not hasattr(settings, "api_port")
+
+
+def test_old_api_host_and_port_in_environment_are_ignored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RAG_API_HOST", "0.0.0.0")
+    monkeypatch.setenv("RAG_API_PORT", "-1")
+
     settings = Settings(_env_file=None)
 
-    assert settings.api_host == "127.0.0.1"
-    assert settings.api_port == 8000
+    assert not hasattr(settings, "api_host") and not hasattr(settings, "api_port")
 
 
-def test_api_settings_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RAG_API_HOST", "  0.0.0.0  ")
-    monkeypatch.setenv("RAG_API_PORT", "8080")
+def test_api_hardening_defaults() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.api_max_body_bytes == 65536
+    assert settings.api_docs_enabled is False
+    assert settings.api_allowed_hosts == ["127.0.0.1", "localhost"]
+
+
+def test_api_hardening_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RAG_API_MAX_BODY_BYTES", "1024")
+    monkeypatch.setenv("RAG_API_DOCS_ENABLED", "true")
+    monkeypatch.setenv("RAG_API_ALLOWED_HOSTS", '[" 127.0.0.1 ", "rag.local"]')
 
     settings = Settings(_env_file=None)
 
-    assert settings.api_host == "0.0.0.0"
-    assert settings.api_port == 8080
+    assert settings.api_max_body_bytes == 1024
+    assert settings.api_docs_enabled is True
+    assert settings.api_allowed_hosts == ["127.0.0.1", "rag.local"]
 
 
-@pytest.mark.parametrize("port", ["1", "65535"])
-def test_api_port_bounds_are_accepted(port: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RAG_API_PORT", port)
+@pytest.mark.parametrize("bad_size", ["1023", "0", "-1"])
+def test_too_small_api_max_body_bytes_raises(
+    bad_size: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RAG_API_MAX_BODY_BYTES", bad_size)
 
-    assert Settings(_env_file=None).api_port == int(port)
-
-
-@pytest.mark.parametrize("bad_port", ["0", "-1", "65536", "100000"])
-def test_out_of_range_api_port_raises(bad_port: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RAG_API_PORT", bad_port)
-
-    with pytest.raises(ValidationError, match="RAG_API_PORT must be between 1 and 65535"):
+    with pytest.raises(ValidationError, match="RAG_API_MAX_BODY_BYTES must be >= 1024"):
         Settings(_env_file=None)
 
 
-@pytest.mark.parametrize("bad_port", ["eighty", "80.5", ""])
-def test_non_integer_api_port_raises(bad_port: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RAG_API_PORT", bad_port)
+@pytest.mark.parametrize("bad_hosts", ["[]", '[""]', '["127.0.0.1", "  "]'])
+def test_empty_api_allowed_hosts_raise(bad_hosts: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RAG_API_ALLOWED_HOSTS", bad_hosts)
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="RAG_API_ALLOWED_HOSTS must be a non-empty list"):
         Settings(_env_file=None)
 
 
-@pytest.mark.parametrize("bad_host", ["", "   "])
-def test_empty_api_host_raises(bad_host: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RAG_API_HOST", bad_host)
+def test_wildcard_api_allowed_host_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RAG_API_ALLOWED_HOSTS", '["*"]')
 
-    with pytest.raises(ValidationError, match="RAG_API_HOST must not be empty"):
+    with pytest.raises(ValidationError, match=r"must not contain '\*'"):
         Settings(_env_file=None)
 
 

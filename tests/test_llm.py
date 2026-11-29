@@ -735,6 +735,66 @@ def test_check_ollama_missing_version_raises_response_error() -> None:
         check_ollama(make_settings(), client=Recorder(handler).client())
 
 
+# --------------------------------------------------------------------------- per-request timeout
+
+
+def long_timeout_client(recorder: Recorder) -> httpx.Client:
+    """Like the API's shared client: the 120 s answer timeout (httpx's default is 5 s)."""
+    return httpx.Client(transport=httpx.MockTransport(recorder), timeout=120.0)
+
+
+def test_check_ollama_timeout_keyword_overrides_each_request() -> None:
+    recorder = Recorder(tags_router([{"name": "llama3.2:3b"}]))
+
+    check_ollama(make_settings(), client=long_timeout_client(recorder), timeout=5.0)
+
+    assert [r.url.path for r in recorder.requests] == ["/api/version", "/api/tags"]
+    for request in recorder.requests:
+        assert request.extensions["timeout"] == httpx.Timeout(5.0).as_dict()
+
+
+def test_check_ollama_without_timeout_keeps_the_client_timeout() -> None:
+    recorder = Recorder(tags_router([{"name": "llama3.2:3b"}]))
+
+    check_ollama(make_settings(), client=long_timeout_client(recorder))
+
+    for request in recorder.requests:
+        assert request.extensions["timeout"] == httpx.Timeout(120.0).as_dict()
+
+
+def test_chat_on_the_shared_client_is_unchanged_by_the_health_timeout() -> None:
+    """Answer chats keep the client's 120 s timeout and the exact Phase 10 bytes."""
+    recorder = Recorder(json_handler(chat_body()))
+
+    chat(MESSAGES, make_settings(**LEGACY_SETTINGS), client=long_timeout_client(recorder))
+
+    request = recorder.requests[0]
+    expected = httpx.Request("POST", "http://127.0.0.1:11434/api/chat", json=LEGACY_BODY)
+    assert request.content == expected.content
+    assert request.extensions["timeout"] == httpx.Timeout(120.0).as_dict()
+
+
+def test_check_ollama_timeout_message_names_the_health_timeout() -> None:
+    client = long_timeout_client(Recorder(raising_handler(httpx.ReadTimeout)))
+
+    with pytest.raises(LLMTimeoutError) as caught:
+        check_ollama(make_settings(), client=client, timeout=5.0)
+
+    assert "within 5.0 s" in str(caught.value)
+    assert "RAG_LLM_TIMEOUT_SECONDS" not in str(caught.value)
+
+
+def test_chat_timeout_message_is_unchanged() -> None:
+    client = long_timeout_client(Recorder(raising_handler(httpx.ReadTimeout)))
+
+    with pytest.raises(LLMTimeoutError) as caught:
+        chat(MESSAGES, make_settings(llm_timeout_seconds=120.0), client=client)
+
+    assert str(caught.value) == (
+        "Ollama did not answer POST /api/chat within 120.0 s (RAG_LLM_TIMEOUT_SECONDS)"
+    )
+
+
 # --------------------------------------------------------------------------- own client
 
 

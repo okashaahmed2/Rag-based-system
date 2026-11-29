@@ -31,6 +31,20 @@ server never starts half-working.
 
 Route functions are plain ``def`` (not ``async def``): the pipeline calls are
 blocking, and FastAPI runs ``def`` routes in its worker threadpool.
+
+Response bodies never contain an absolute path, an OS or httpx error text, a
+URL, a traceback or a submitted value (logs may keep full detail):
+
+* any unhandled exception -> 500 ``{"detail": "Internal server error"}``,
+  traceback logged once by :func:`handle_unexpected_error`;
+* every 422 -> ``{"detail": [{"loc", "msg", "type"}]}`` (no ``input``,
+  ``ctx`` or ``url``), also for a bad ``/ingest`` file name;
+* ``/health`` ``ollama.error`` is a fixed code (``unavailable``, ``timeout``,
+  ``model_not_found``, ``bad_response``);
+* a body over ``RAG_API_MAX_BODY_BYTES`` -> 413, a bad ``Content-Length`` ->
+  400 (:mod:`rag_pipeline.api.limits`); a ``Host`` not in
+  ``RAG_API_ALLOWED_HOSTS`` -> 400; ``/docs``, ``/redoc`` and
+  ``/openapi.json`` exist only with ``RAG_API_DOCS_ENABLED=true``.
 """
 
 from __future__ import annotations
@@ -40,7 +54,7 @@ import logging
 import re
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -48,13 +62,18 @@ from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from rag_pipeline.answering import AnswerStatus, RagAnswer, answer_question
 
 from rag_pipeline.api.jobs import InboxRunner, SingleFileRunner, run_ingest_job, run_job
+from rag_pipeline.api.limits import BodySizeLimitMiddleware
 from rag_pipeline.api.validation import (
+    FILE_NOT_FOUND,
+    MAX_FILENAME_CHARS,
     InboxFilenameError,
     InboxFileNotFoundError,
     validate_inbox_filename,
@@ -103,8 +122,18 @@ JOB_CONFLICT = "another job is active; retry when it has finished"
 #: Longest accepted question, after stripping.
 MAX_QUESTION_CHARS = 1000
 
+#: Body of every unhandled-exception response (HTTP 500).
+INTERNAL_ERROR = "Internal server error"
+
+#: Timeout of each ``/health`` request to Ollama (connect, read, write, pool), in
+#: seconds; deliberately NOT ``RAG_LLM_TIMEOUT_SECONDS`` (the answer timeout).
+HEALTH_CHECK_TIMEOUT_SECONDS = 5.0
+
+#: ``/health`` ``ollama.error`` codes (never an exception text, URL or OS error).
+OllamaErrorCode = Literal["unavailable", "timeout", "model_not_found", "bad_response"]
+
 #: ``POST /query`` error mapping: exception type -> (HTTP status, fixed detail).
-#: Checked in order; anything else is not caught (HTTP 500). The detail never
+#: Checked in order; anything else is re-raised (HTTP 500, fixed body). The detail never
 #: contains the question, a URL or a local path.
 QUERY_ERRORS: tuple[tuple[type[Exception], int, str], ...] = (
     (RetrievalError, 503, "retrieval unavailable"),
@@ -143,7 +172,8 @@ class OllamaHealth(BaseModel):
     reachable: bool
     model: str
     model_available: bool
-    error: str | None
+    #: Fixed code when the check failed; details are only in the log.
+    error: OllamaErrorCode | None
 
 
 class DocumentCounts(BaseModel):
@@ -187,7 +217,7 @@ class ScanResponse(BaseModel):
 class IngestRequest(BaseModel):
     """``POST /ingest`` body: the name of a PDF already in the inbox (no folders)."""
 
-    filename: str
+    filename: Annotated[str, Field(max_length=MAX_FILENAME_CHARS)]
 
 
 class IngestResponse(BaseModel):
@@ -355,6 +385,20 @@ class ErrorResponse(BaseModel):
     detail: str
 
 
+class ValidationErrorItem(BaseModel):
+    """One problem with the request; never contains the submitted value."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class ValidationErrorResponse(BaseModel):
+    """Body of every HTTP 422 response (Pydantic errors and bad file names alike)."""
+
+    detail: list[ValidationErrorItem]
+
+
 # --- helpers -----------------------------------------------------------------------
 
 
@@ -378,26 +422,70 @@ def get_api_state(request: Request) -> ApiState:
     return state
 
 
+#: ``/health`` mapping: LLM error type -> (reachable, fixed code). Checked in order;
+#: any other :class:`LLMError` counts as ``unavailable``.
+OLLAMA_HEALTH_ERRORS: tuple[tuple[type[LLMError], bool, OllamaErrorCode], ...] = (
+    (LLMModelNotFoundError, True, "model_not_found"),
+    # The server answered, but not usefully: reachable, model state unknown.
+    (LLMResponseError, True, "bad_response"),
+    (LLMTimeoutError, False, "timeout"),
+    (LLMUnavailableError, False, "unavailable"),
+)
+
+
 def ollama_health(settings: Settings, client: httpx.Client) -> OllamaHealth:
-    """Check Ollama; never raises for an Ollama problem (it is reported instead)."""
+    """Check Ollama with the short health timeout; never raises for an Ollama problem.
+
+    The response carries a fixed code only (:data:`OLLAMA_HEALTH_ERRORS`);
+    the details (URL, OS error text) are logged by :mod:`rag_pipeline.llm`.
+    """
     try:
-        check_ollama(settings, client=client)
-    except LLMModelNotFoundError as exc:
+        check_ollama(settings, client=client, timeout=HEALTH_CHECK_TIMEOUT_SECONDS)
+    except LLMError as exc:
+        reachable, code = False, "unavailable"
+        for error_type, type_reachable, type_code in OLLAMA_HEALTH_ERRORS:
+            if isinstance(exc, error_type):
+                reachable, code = type_reachable, type_code
+                break
         return OllamaHealth(
-            reachable=True, model=settings.llm_model, model_available=False, error=str(exc)
-        )
-    except LLMResponseError as exc:
-        # The server answered, but not usefully: reachable, model state unknown.
-        return OllamaHealth(
-            reachable=True, model=settings.llm_model, model_available=False, error=str(exc)
-        )
-    except LLMError as exc:  # unavailable or timeout
-        return OllamaHealth(
-            reachable=False, model=settings.llm_model, model_available=False, error=str(exc)
+            reachable=reachable, model=settings.llm_model, model_available=False, error=code
         )
     return OllamaHealth(
         reachable=True, model=settings.llm_model, model_available=True, error=None
     )
+
+
+def validation_error_items(errors: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """``{"loc", "msg", "type"}`` per error; ``input``, ``ctx`` and ``url`` are dropped."""
+    return [
+        {
+            "loc": [
+                part if isinstance(part, (str, int)) else str(part)
+                for part in error.get("loc", ())
+            ],
+            "msg": str(error.get("msg", "")),
+            "type": str(error.get("type", "")),
+        }
+        for error in errors
+    ]
+
+
+def handle_validation_error(request: Request, exc: Exception) -> JSONResponse:
+    """HTTP 422 with the one documented shape (:class:`ValidationErrorResponse`)."""
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+    return JSONResponse(status_code=422, content={"detail": validation_error_items(errors)})
+
+
+def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    """HTTP 500 with a fixed body; the traceback is logged once (no request body)."""
+    logger.error(
+        "Unhandled %s on %s %s",
+        type(exc).__name__,
+        request.method,
+        request.url.path,
+        exc_info=(type(exc), exc, exc.__traceback__),
+    )
+    return JSONResponse(status_code=500, content={"detail": INTERNAL_ERROR})
 
 
 def document_counts(state: ApiState) -> DocumentCounts:
@@ -454,17 +542,22 @@ def ingest_file(
 ) -> IngestResponse | JSONResponse:
     """Ingest one PDF that is already in the inbox, in the background.
 
-    The name is validated before any job is created: 422 for a bad name, 404
-    if no such regular file is directly in the inbox. If any job is active,
-    409 with that job and nothing is started; otherwise 202 with the new job.
+    The name is validated before any job is created: 422 for a bad name (the
+    same list shape as every other 422, ``loc`` ``["body", "filename"]``, a
+    fixed ``msg``), 404 if no such regular file is directly in the inbox. If
+    any job is active, 409 with that job and nothing is started; otherwise
+    202 with the new job.
     """
     state = get_api_state(request)
     try:
         path = validate_inbox_filename(body.filename, state.settings.inbox_dir)
     except InboxFilenameError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        # str(exc) is one of validation.py's fixed messages (never the name).
+        raise RequestValidationError(
+            [{"loc": ("body", "filename"), "msg": str(exc), "type": "value_error"}]
+        ) from exc
     except InboxFileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=FILE_NOT_FOUND) from exc
 
     job, created = state.ingest_context.store.create_job_or_get_active(
         JobKind.INGEST, target=path.name
@@ -600,7 +693,36 @@ def create_app(
             http_client.close()
             logger.info("API stopped: HTTP client closed")
 
-    app = FastAPI(title=API_TITLE, version=API_VERSION, lifespan=lifespan)
+    docs = app_settings.api_docs_enabled
+    app = FastAPI(
+        title=API_TITLE,
+        version=API_VERSION,
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
+    # HTTPException keeps FastAPI's default handler ({"detail": ...}, unchanged).
+    app.add_exception_handler(RequestValidationError, handle_validation_error)
+    app.add_exception_handler(Exception, handle_unexpected_error)
+
+    # Middleware order (add_middleware: the LAST added runs FIRST). A request passes:
+    #   ServerErrorMiddleware (Starlette, outermost; runs handle_unexpected_error)
+    #   -> TrustedHostMiddleware   bad Host -> 400, before anything reads the body
+    #   -> BodySizeLimitMiddleware too large -> 413 (Content-Length: before reading)
+    #   -> ExceptionMiddleware (HTTPException / RequestValidationError) -> routes
+    # The Host check comes first: it needs no body and no limit lookup, so a
+    # request with a bad Host is refused whatever its size.
+    app.add_middleware(
+        BodySizeLimitMiddleware, default_max_bytes=app_settings.api_max_body_bytes
+    )
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=list(app_settings.api_allowed_hosts),
+        www_redirect=False,
+    )
+
+    validation_422 = {"model": ValidationErrorResponse, "description": "Invalid request"}
     app.add_api_route("/health", health, methods=["GET"], response_model=HealthResponse)
     app.add_api_route(
         "/ingest/scan",
@@ -618,6 +740,7 @@ def create_app(
         responses={
             404: {"model": ErrorResponse, "description": "No such file in the inbox"},
             409: {"model": IngestConflictResponse, "description": "Another job is active"},
+            422: validation_422,
         },
     )
     app.add_api_route(
@@ -625,7 +748,10 @@ def create_app(
         job_status,
         methods=["GET"],
         response_model=JobResponse,
-        responses={404: {"model": ErrorResponse, "description": "Unknown or malformed job id"}},
+        responses={
+            404: {"model": ErrorResponse, "description": "Unknown or malformed job id"},
+            422: validation_422,
+        },
     )
     app.add_api_route(
         "/query",
@@ -633,6 +759,7 @@ def create_app(
         methods=["POST"],
         response_model=QueryResponse,
         responses={
+            422: validation_422,
             502: {"model": ErrorResponse, "description": "Invalid response from the LLM server"},
             503: {"model": ErrorResponse, "description": "Retrieval or LLM unavailable"},
             504: {"model": ErrorResponse, "description": "The LLM timed out"},

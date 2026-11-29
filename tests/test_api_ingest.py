@@ -8,6 +8,7 @@ runs a background task before ``client.post`` returns.
 from __future__ import annotations
 
 import inspect
+import json
 import shutil
 import sqlite3
 from collections.abc import Iterator
@@ -247,7 +248,7 @@ def test_runner_crash_fails_the_ingest_job(tmp_path: Path) -> None:
         again = client.post("/ingest", json={"filename": "a.pdf"})
 
     assert (job["status"], job["error_message"], job["summary"]) == (
-        "failed", "RuntimeError: disk exploded", None
+        "failed", "RuntimeError (see logs)", None
     )
     assert again.status_code == 202 and again.json()["job_id"] != first["job_id"]
 
@@ -273,8 +274,17 @@ def test_bad_names_are_422_and_create_no_job(tmp_path: Path, name: str) -> None:
 
     assert response.status_code == 422
     detail = response.json()["detail"]
-    assert isinstance(detail, str) and detail.startswith("filename must")
-    assert str(tmp_path) not in detail
+    assert isinstance(detail, list) and len(detail) == 1
+    assert set(detail[0]) == {"loc", "msg", "type"}
+    assert detail[0]["loc"] == ["body", "filename"]
+    if len(name) > 255:  # caught by the request model (max_length) before validation.py
+        assert detail[0]["type"] == "string_too_long"
+    else:
+        assert detail[0]["type"] == "value_error"
+        assert detail[0]["msg"].startswith("filename must")
+    assert str(tmp_path) not in response.text
+    if name.strip():
+        assert json.dumps(name)[1:-1] not in response.text  # the name is never echoed
     assert rows == 0 and runner.calls == []
 
 

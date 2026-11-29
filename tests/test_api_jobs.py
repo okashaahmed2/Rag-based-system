@@ -335,7 +335,7 @@ def test_runner_crash_fails_the_job_and_a_new_scan_can_start(tmp_path: Path) -> 
         second = client.post("/ingest/scan").json()
 
     assert failed["status"] == "failed"
-    assert failed["error_message"] == "RuntimeError: inbox exploded"
+    assert failed["error_message"] == "RuntimeError (see logs)"
     assert failed["summary"] is None
     assert failed["finished_at"] is not None
     assert second["already_running"] is False
@@ -380,7 +380,7 @@ def test_failure_to_record_success_is_critical_and_job_ends_failed(
     assert len(critical) == 1
     assert "database is locked" in critical[0].getMessage()
     assert job["status"] == "failed"
-    assert job["error_message"].startswith("could not record success:")
+    assert job["error_message"] == "StatusStoreError (see logs)"
     assert again["already_running"] is False  # not stuck
 
 

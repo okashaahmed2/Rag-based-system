@@ -166,11 +166,12 @@ def select_run(project_root: Path, run_name: str | None) -> Path:
 
 
 def build_overrides(run_dir: Path) -> dict[str, str]:
-    """Return the ``RAG_*`` overrides pointing every live path into ``run_dir``."""
-    overrides = {env_name(field): str(run_dir / name) for field, name in PATH_OVERRIDES}
-    overrides[env_name("api_host")] = STAGING_HOST
-    overrides[env_name("api_port")] = str(STAGING_PORT)
-    return overrides
+    """Return the ``RAG_*`` overrides pointing every live path into ``run_dir``.
+
+    Paths only: the bind host and port are passed to uvicorn on its command
+    line (:func:`build_uvicorn_argv`), never through the environment.
+    """
+    return {env_name(field): str(run_dir / name) for field, name in PATH_OVERRIDES}
 
 
 def _is_within(path: Path, parent: Path) -> bool:

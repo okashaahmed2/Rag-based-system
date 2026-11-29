@@ -46,9 +46,8 @@ MAX_LLM_MAX_ANSWER_TOKENS = 2048
 #: Allowed range of the ``query_top_k`` setting.
 MIN_QUERY_TOP_K = 1
 MAX_QUERY_TOP_K = 20
-#: Allowed range of the ``api_port`` setting.
-MIN_API_PORT = 1
-MAX_API_PORT = 65535
+#: Smallest allowed ``api_max_body_bytes`` setting.
+MIN_API_MAX_BODY_BYTES = 1024
 
 
 class Settings(BaseSettings):
@@ -111,10 +110,15 @@ class Settings(BaseSettings):
     llm_max_extraction_tokens: int = 768
     #: Number of chunks retrieved and sent to the LLM per question.
     query_top_k: int = 5
-    #: Interface the FastAPI server binds to (127.0.0.1 = this machine only).
-    api_host: str = "127.0.0.1"
-    #: TCP port of the FastAPI server.
-    api_port: int = 8000
+    # The API's bind address is NOT a setting: it comes only from uvicorn --host /
+    # --port (keep 127.0.0.1). Unknown RAG_* keys such as an old RAG_API_HOST in
+    # .env are ignored (extra="ignore").
+    #: Largest accepted HTTP request body, in bytes (larger -> HTTP 413).
+    api_max_body_bytes: int = 65536
+    #: True = serve /docs, /redoc and /openapi.json; False = those paths are 404.
+    api_docs_enabled: bool = False
+    #: Accepted ``Host`` header values (anything else -> HTTP 400). n8n calls 127.0.0.1.
+    api_allowed_hosts: list[str] = ["127.0.0.1", "localhost"]
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -230,24 +234,26 @@ class Settings(BaseSettings):
             )
         return value
 
-    @field_validator("api_host")
+    @field_validator("api_max_body_bytes")
     @classmethod
-    def _check_api_host(cls, value: str) -> str:
-        """Require a non-empty host (surrounding whitespace removed)."""
-        host = value.strip()
-        if not host:
-            raise ValueError("RAG_API_HOST must not be empty")
-        return host
-
-    @field_validator("api_port")
-    @classmethod
-    def _check_api_port(cls, value: int) -> int:
-        """Require ``MIN_API_PORT <= api_port <= MAX_API_PORT``."""
-        if not MIN_API_PORT <= value <= MAX_API_PORT:
+    def _check_api_max_body_bytes(cls, value: int) -> int:
+        """Require ``api_max_body_bytes >= MIN_API_MAX_BODY_BYTES``."""
+        if value < MIN_API_MAX_BODY_BYTES:
             raise ValueError(
-                f"RAG_API_PORT must be between {MIN_API_PORT} and {MAX_API_PORT}, got {value}"
+                f"RAG_API_MAX_BODY_BYTES must be >= {MIN_API_MAX_BODY_BYTES}, got {value}"
             )
         return value
+
+    @field_validator("api_allowed_hosts")
+    @classmethod
+    def _check_api_allowed_hosts(cls, value: list[str]) -> list[str]:
+        """Require at least one non-empty host; a bare ``*`` (any host) is refused."""
+        hosts = [host.strip() for host in value]
+        if not hosts or any(not host for host in hosts):
+            raise ValueError("RAG_API_ALLOWED_HOSTS must be a non-empty list of non-empty hosts")
+        if "*" in hosts:
+            raise ValueError("RAG_API_ALLOWED_HOSTS must not contain '*' (it allows any host)")
+        return hosts
 
     @model_validator(mode="after")
     def _check_chunk_sizes(self) -> Settings:
